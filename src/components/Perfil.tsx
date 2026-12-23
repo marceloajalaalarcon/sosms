@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { chamar, postar } from '@/lib/cliente/api';
 import { CIDADES_MS } from '@/lib/shared/config';
+import { Icone } from './Icone';
 
 type P = { perfil: { nome: string; cidade: string; papel: string; verificado: boolean }; aal2: boolean; email?: string };
 
@@ -42,7 +43,7 @@ export function Perfil() {
   const verificarMfa = async () => {
     if (!mfa?.factorId) return;
     const r = await postar('/api/auth/mfa', { acao: 'verificar', factorId: mfa.factorId, codigo });
-    setMsg(r.ok ? '2º fator confirmado nesta sessão ✓' : r.erro);
+    setMsg(r.ok ? '2º fator confirmado nesta sessão.' : r.erro);
     if (r.ok) setMfa({ ...mfa, aal: 'aal2', qr: undefined, segredo: undefined });
   };
 
@@ -57,7 +58,7 @@ export function Perfil() {
   return (
     <>
       <div className={p.perfil.verificado ? 'ok' : 'alerta'}>
-        {p.perfil.verificado ? '✅ Cadastro verificado. Você pode aceitar pedidos.' : '⏳ Aguardando verificação: um moderador vai ligar no telefone informado.'}
+        {p.perfil.verificado ? 'Cadastro verificado. Você pode aceitar pedidos.' : 'Aguardando verificação: um moderador vai ligar no telefone informado.'}
         <br /><span className="pequeno">Papel: {p.perfil.papel} · {p.email}</span>
       </div>
       <form onSubmit={salvar} className="cartao">
@@ -74,7 +75,7 @@ export function Perfil() {
       <div className="cartao">
         <h2>2º fator (app autenticador)</h2>
         <p className="pequeno">{moderador ? 'OBRIGATÓRIO para moderador e admin: sem ele o painel de moderação não abre.' : 'Recomendado para todos.'}</p>
-        {mfa?.aal === 'aal2' && <p>✅ Ativo nesta sessão.</p>}
+        {mfa?.aal === 'aal2' && <p className="com-icone"><Icone nome="checkCirculo" tamanho={18} />Ativo nesta sessão.</p>}
         {mfa && mfa.aal !== 'aal2' && !mfa.factorId && !mfa.qr && <button className="botao" onClick={iniciarMfa}>Ativar 2º fator</button>}
         {mfa?.qr && (
           <>

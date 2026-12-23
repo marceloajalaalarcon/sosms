@@ -306,3 +306,54 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; backgro
 @media (min-width: 861px) {
   .app-mapa .maplibregl-ctrl-bottom-right { right: 210px; } /* atribuição fora do botão Pedir ajuda */
 }
+
+/* ===== Ícones (substituem emoji): mesma família de traço em todo o site ===== */
+:root { --chip-azul: #e3f4fb; --azul-ink: #006e97; --chip-roxo: #f0ebff; --roxo-ink: #6741d9; }
+@media (prefers-color-scheme: dark) { :root { --chip-azul: #0b2b3a; --azul-ink: #6fd0f0; --chip-roxo: #241a45; --roxo-ink: #b9a5ff; } }
+.com-icone { display: inline-flex; align-items: center; gap: 10px; }
+h1.com-icone, h2.com-icone, h3.com-icone, p.com-icone, b.com-icone { display: flex; }
+.botao svg { margin-right: -2px; }
+.tipo-icone { display: inline-grid; place-items: center; flex: 0 0 auto; border-radius: 30%; background: var(--panel2); color: var(--muted);
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.12); }
+.t-resgate { background: var(--chip-red); color: var(--red-ink); }
+.t-agua { background: var(--chip-azul); color: var(--azul-ink); }
+.t-comida { background: var(--chip-amber); color: var(--amber-ink); }
+.t-abrigo { background: var(--chip-green); color: var(--green-ink); }
+.t-remedio, .t-doacao { background: var(--chip-roxo); color: var(--roxo-ink); }
+.t-barco { background: var(--chip-teal); color: var(--teal-ink); }
+.t-outro { background: var(--panel2); color: var(--muted); }
+
+/* Cartão: ícone do tipo + texto */
+.card-corpo { display: flex; gap: 12px; align-items: flex-start; margin-top: 11px; }
+.card-corpo h3 { margin: 1px 0 3px; }
+.detalhe h3.com-icone { gap: 10px; }
+
+/* Títulos de estado (enviado, não aceito, salvo no celular, antes de sair) */
+.titulo-estado { display: flex; align-items: center; gap: 12px; }
+.titulo-estado svg { flex: 0 0 auto; }
+.ok-cor svg { color: var(--green-ink); } .erro-cor svg { color: var(--red-ink); } .espera-cor svg { color: var(--amber-ink); }
+.contador { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.contador svg { color: var(--teal-ink); }
+
+/* Assistente: escolha do tipo em lista de cartões grandes */
+.grade-tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opcao-tipo { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 76px; padding: 12px; border-radius: 18px;
+  border: 1.5px solid var(--line); background: var(--panel); color: var(--ink); transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s; }
+.opcao-tipo:hover { border-color: var(--borda-campo); transform: translateY(-1px); box-shadow: var(--sombra-leve); }
+.opcao-tipo b { display: block; font-family: var(--fonte-titulo); font-size: 16px; letter-spacing: -0.01em; }
+.opcao-tipo small { display: block; color: var(--muted); font-weight: 600; font-size: 12.5px; line-height: 1.35; margin-top: 2px; }
+.opcao-resgate { grid-column: 1 / -1; min-height: 88px; border-color: var(--btn-red); background: var(--btn-red); color: #fff; box-shadow: 0 14px 30px rgba(224, 49, 49, 0.35); }
+.opcao-resgate small { color: rgba(255, 255, 255, 0.88); }
+.opcao-resgate b { font-size: 19px; }
+.opcao-resgate .tipo-icone { background: rgba(255, 255, 255, 0.18); color: #fff; box-shadow: none; }
+.opcao-resgate:hover { border-color: var(--btn-red); }
+@media (max-width: 420px) { .grade-tipos { grid-template-columns: 1fr; } }
+
+/* Marcar vários (vulneráveis) */
+.grade-botoes .opcao-marcar { flex-direction: row; justify-content: flex-start; min-height: 60px; text-align: left; font-size: 15px; gap: 12px; }
+.caixinha { width: 24px; height: 24px; border-radius: 8px; border: 2px solid var(--borda-campo); display: grid; place-items: center; flex: 0 0 auto; background: var(--panel); }
+.opcao-marcar[aria-pressed='true'] { border-color: var(--btn-teal); background: var(--chip-teal); color: var(--ink); }
+.opcao-marcar[aria-pressed='true'] .caixinha { background: var(--btn-teal); border-color: var(--btn-teal); color: #fff; }
+
+.etiqueta-ok { background: var(--chip-green); color: var(--green-ink); border-color: transparent; }
+.etiqueta-espera { background: var(--chip-amber); color: var(--amber-ink); border-color: transparent; }

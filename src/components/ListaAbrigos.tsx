@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { useDadosPublicos } from './useDadosPublicos';
+import { Icone } from './Icone';
 
 const dataBR = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -26,7 +27,7 @@ export function ListaAbrigos() {
           {cidades.map((c) => <option key={c}>{c}</option>)}
         </select>
 
-        <h2>🏠 Abrigos ({abrigos.length})</h2>
+        <h2 className="com-icone"><span className="tipo-icone t-abrigo" style={{ width: 34, height: 34 }}><Icone nome="casa" tamanho={18} /></span>Abrigos ({abrigos.length})</h2>
         {abrigos.length === 0 && <p>Nenhum abrigo cadastrado {cidade && 'nesta cidade'} ainda.</p>}
         {abrigos.map((a) => (
           <div key={a.id} className="cartao">
@@ -39,7 +40,7 @@ export function ListaAbrigos() {
           </div>
         ))}
 
-        <h2>📦 Pontos de doação ({pontos.length})</h2>
+        <h2 className="com-icone"><span className="tipo-icone t-doacao" style={{ width: 34, height: 34 }}><Icone nome="pacote" tamanho={18} /></span>Pontos de doação ({pontos.length})</h2>
         {pontos.map((p) => (
           <div key={p.id} className="cartao">
             <b>{p.nome}</b> · {p.cidade}

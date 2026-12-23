@@ -3,6 +3,7 @@
 // pessoal chega ao navegador por esta tela — a API pública já entrega o ponto borrado.
 import { STATUS_PEDIDO, TIPOS_AJUDA } from '@/lib/shared/config';
 import { minutosEsperando, nivelAlerta, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
+import { Icone, IconeTipo } from './Icone';
 
 export const SELO_NIVEL = { 1: 'ATENÇÃO', 2: 'ALTO', 3: 'URGENTE' } as const;
 
@@ -30,15 +31,20 @@ export function CartaoPedido({ p, posicao, agora, selecionado, onClick }: { p: P
         <span className="selo">{seloPedido(p, agora)}</span>
         <span className="espera">{p.status === 'aberto' ? `esperando há ${textoEspera(min)}` : STATUS_PEDIDO[p.status]}</span>
       </span>
-      <h3><span aria-hidden="true">{t.emoji}</span> {t.rotulo}</h3>
-      <p>
+      <span className="card-corpo">
+        <IconeTipo tipo={p.tipo} />
+        <span>
+          <h3>{t.rotulo}</h3>
+          <p>
         {p.pessoas} {p.pessoas === 1 ? 'pessoa' : 'pessoas'}
         {p.tem_vulneravel ? ' · tem criança, idoso ou doente' : ''}
         {p.urgencia === 'alta' ? ' · perigo agora' : ''}
-      </p>
+          </p>
+        </span>
+      </span>
       <span className="meta">
-        <span>{p.cidade}</span>
-        <span>local aproximado</span>
+        <span><Icone nome="pino" tamanho={14} traco={2.4} />{p.cidade}</span>
+        <span><Icone nome="olho" tamanho={14} traco={2.4} />local aproximado</span>
         {p.denunciado && <span className="alerta-meta">denunciado · em análise</span>}
       </span>
     </button>

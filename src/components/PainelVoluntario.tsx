@@ -12,7 +12,7 @@ import { minutosEsperando, nivelAlerta, pontuacao, textoEspera, type PedidoMapa 
 import { CartaoPedido, classeNivel, seloPedido } from './CartaoPedido';
 import { PilulaNoticias } from './PilulaNoticias';
 import { FILTROS, Legenda } from './MapaPublico';
-import { Icone, Marca } from './Icone';
+import { Icone, IconeTipo, Marca } from './Icone';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import type { MapaRef } from './mapa/Mapa';
 import { useDadosPublicos } from './useDadosPublicos';
@@ -352,7 +352,7 @@ export function PainelVoluntario() {
           <div className={`detalhe ${classeNivel(selecionado, agora)}`} role="dialog" aria-label="Detalhe do pedido">
             <button type="button" className="detalhe-fechar" aria-label="Fechar detalhe" onClick={() => setSel(null)}><Icone nome="x" tamanho={18} /></button>
             <span className="selo">{seloPedido(selecionado, agora)} · {selecionado.status === 'aberto' ? `esperando há ${textoEspera(minutosEsperando(selecionado, agora))}` : STATUS_PEDIDO[selecionado.status]}</span>
-            <h3><span aria-hidden="true">{TIPOS_AJUDA[selecionado.tipo].emoji}</span> {TIPOS_AJUDA[selecionado.tipo].rotulo}</h3>
+            <h3 className="com-icone"><IconeTipo tipo={selecionado.tipo} tamanho={34} />{TIPOS_AJUDA[selecionado.tipo].rotulo}</h3>
             <p>
               <b>{selecionado.pessoas}</b> {selecionado.pessoas === 1 ? 'pessoa' : 'pessoas'} · {selecionado.cidade} · nível {['', 'atenção', 'alto', 'URGENTE'][nivelAlerta(selecionado, agora)]}
               {selecionado.tem_vulneravel && ' · tem criança, idoso ou doente'}

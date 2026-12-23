@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useNoticias, horaCurta } from './useNoticias';
+import { Icone } from './Icone';
 
 const ESCONDER_POR_MS = 60 * 60 * 1000;
 
@@ -57,7 +58,7 @@ export function FaixaNoticias() {
           setFechada(true);
         }}
       >
-        ✕
+        <Icone nome="x" tamanho={16} />
       </button>
     </div>
   );

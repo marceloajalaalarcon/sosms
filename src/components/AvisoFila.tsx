@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { inicializar, lerFila, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
+import { Icone } from './Icone';
 
 export function AvisoFila() {
   const [fila, setFila] = useState<ItemFila[]>([]);
@@ -44,14 +45,14 @@ export function AvisoFila() {
       <div ref={turnstile} className="turnstile-oculto" />
       {pendentes.length > 0 && (
         <div className="aviso-fila pendente" role="alert">
-          <strong>⏳ {pendentes.length === 1 ? 'Seu pedido AINDA NÃO FOI ENVIADO' : `${pendentes.length} pedidos AINDA NÃO ENVIADOS`}.</strong>{' '}
+          <strong className="com-icone"><Icone nome="relogio" tamanho={18} />{pendentes.length === 1 ? 'Seu pedido AINDA NÃO FOI ENVIADO' : `${pendentes.length} pedidos AINDA NÃO ENVIADOS`}.</strong>{' '}
           {online ? 'Enviando…' : 'Sem internet. Vamos enviar sozinhos quando a conexão voltar. Não feche o site se puder.'}
           <span className="aviso-fila-emerg"> Perigo agora? Ligue 193.</span>
         </div>
       )}
       {recusados.length > 0 && (
         <div className="aviso-fila recusado" role="alert">
-          ⚠️ Um pedido não foi aceito: {recusados[0].ultimoErro}. <Link href="/meu-pedido">Ver</Link>
+          <Icone nome="alerta" tamanho={16} /> Um pedido não foi aceito: {recusados[0].ultimoErro}. <Link href="/meu-pedido">Ver</Link>
         </div>
       )}
     </>

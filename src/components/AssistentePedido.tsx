@@ -8,6 +8,7 @@ import { normalizarTelefone } from '@/lib/shared/validacao';
 import { enfileirar, lerFila, novoToken, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
 import { comprimirFoto } from '@/lib/cliente/imagem';
 import { MapaDinamico } from './mapa/MapaDinamico';
+import { Icone, IconeTipo } from './Icone';
 
 type Estado = {
   tipo: TipoAjuda | null;
@@ -150,7 +151,7 @@ export function AssistentePedido() {
         <div ref={turnstile} />
         {enviado ? (
           <>
-            <h1 ref={titulo} tabIndex={-1}>✅ Pedido ENVIADO</h1>
+            <h1 ref={titulo} tabIndex={-1} className="titulo-estado ok-cor"><Icone nome="checkCirculo" tamanho={30} />Pedido ENVIADO</h1>
             <div className="ok">Voluntários já podem ver seu pedido no mapa. Fique com o celular ligado e perto.</div>
             {item?.resultado?.codigo && (
               <>
@@ -163,13 +164,13 @@ export function AssistentePedido() {
           </>
         ) : recusado ? (
           <>
-            <h1 ref={titulo} tabIndex={-1}>⚠️ Pedido não aceito</h1>
+            <h1 ref={titulo} tabIndex={-1} className="titulo-estado erro-cor"><Icone nome="alerta" tamanho={30} />Pedido não aceito</h1>
             <div className="alerta">{item?.ultimoErro}</div>
             <button className="botao botao-largo" onClick={() => { setIdEnviado(null); setPasso('tipo'); }}>Tentar de novo</button>
           </>
         ) : (
           <>
-            <h1 ref={titulo} tabIndex={-1}>⏳ Salvo no celular — AINDA NÃO ENVIADO</h1>
+            <h1 ref={titulo} tabIndex={-1} className="titulo-estado espera-cor"><Icone nome="relogio" tamanho={30} />Salvo no celular — AINDA NÃO ENVIADO</h1>
             <div className="alerta">
               {typeof navigator !== 'undefined' && !navigator.onLine
                 ? 'Sem internet agora. Vamos enviar sozinhos quando a conexão voltar.'
@@ -194,11 +195,14 @@ export function AssistentePedido() {
       {passo === 'tipo' && (
         <>
           <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Do que você precisa?</h1>
-          <div className="grade-botoes">
+          <div className="grade-tipos">
             {LISTA_TIPOS.map((t) => (
-              <button key={t} type="button" className={`botao ${t === 'resgate' ? 'botao-sos' : ''}`} onClick={() => { muda('tipo', t); if (t === 'resgate') muda('urgente', true); setPasso(t === 'resgate' ? 'pessoas' : 'perigo'); }}>
-                <span className="emoji" aria-hidden="true">{TIPOS_AJUDA[t].emoji}</span>
-                {TIPOS_AJUDA[t].rotulo}
+              <button key={t} type="button" className={`opcao-tipo ${t === 'resgate' ? 'opcao-resgate' : ''}`} onClick={() => { muda('tipo', t); if (t === 'resgate') muda('urgente', true); setPasso(t === 'resgate' ? 'pessoas' : 'perigo'); }}>
+                <IconeTipo tipo={t} tamanho={t === 'resgate' ? 52 : 46} />
+                <span>
+                  <b>{TIPOS_AJUDA[t].rotulo}</b>
+                  <small>{TIPOS_AJUDA[t].descricao}</small>
+                </span>
               </button>
             ))}
           </div>
@@ -235,7 +239,8 @@ export function AssistentePedido() {
             {VULNERAVEIS.map((v) => {
               const sel = e.vulneraveis.includes(v);
               return (
-                <button key={v} type="button" aria-pressed={sel} className={`botao ${sel ? 'escolhido' : ''}`} onClick={() => muda('vulneraveis', sel ? e.vulneraveis.filter((x) => x !== v) : [...e.vulneraveis, v])}>
+                <button key={v} type="button" aria-pressed={sel} className="botao opcao-marcar" onClick={() => muda('vulneraveis', sel ? e.vulneraveis.filter((x) => x !== v) : [...e.vulneraveis, v])}>
+                  <span className="caixinha" aria-hidden="true">{sel && <Icone nome="check" tamanho={15} traco={3} />}</span>
                   {v}
                 </button>
               );
@@ -249,7 +254,7 @@ export function AssistentePedido() {
         <>
           <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Onde você está?</h1>
           <button type="button" className="botao botao-azul botao-largo" onClick={pegarGps} disabled={gps === 'buscando'}>
-            📍 {gps === 'buscando' ? 'Procurando…' : gps === 'ok' ? 'Localização pega ✓ (pegar de novo)' : 'Usar minha localização'}
+            <Icone nome={gps === 'ok' ? 'checkCirculo' : 'pino'} /> {gps === 'buscando' ? 'Procurando…' : gps === 'ok' ? 'Localização pega (pegar de novo)' : 'Usar minha localização'}
           </button>
           {gps === 'ok' && e.precisao != null && <p className="pequeno">Precisão: cerca de {e.precisao} m{e.precisao > 300 ? ' — confira tocando no mapa.' : '.'}</p>}
           {gps === 'falhou' && <div className="alerta">Não consegui o GPS. Toque no mapa onde você está.</div>}
@@ -275,7 +280,7 @@ export function AssistentePedido() {
           <datalist id="cidades-ms">{CIDADES_MS.map((c) => <option key={c} value={c} />)}</datalist>
           <label className="campo" htmlFor="endereco">Rua, número ou ponto de referência (opcional)</label>
           <input id="endereco" className="entrada" value={e.endereco} maxLength={200} onChange={(x) => muda('endereco', x.target.value)} />
-          <p className="pequeno">🔒 O mapa público mostra seu ponto deslocado 200–500 m. O local exato só aparece para o voluntário que aceitar.</p>
+          <p className="pequeno com-icone"><Icone nome="cadeado" tamanho={16} />O mapa público mostra seu ponto deslocado 200–500 m. O local exato só aparece para o voluntário que aceitar.</p>
         </>
       )}
 
@@ -297,10 +302,10 @@ export function AssistentePedido() {
           <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Foto do lugar (opcional)</h1>
           <p className="pequeno">Ajuda o voluntário a achar você. A localização escondida na foto é apagada antes de guardar.</p>
           <label className="botao botao-largo">
-            📷 {e.foto ? 'Trocar foto' : 'Tirar ou escolher foto'}
+            <Icone nome="camera" /> {e.foto ? 'Trocar foto' : 'Tirar ou escolher foto'}
             <input type="file" accept="image/*" capture="environment" hidden onChange={(x) => escolherFoto(x.target.files?.[0])} />
           </label>
-          {e.foto && <p>✓ Foto pronta ({Math.round(e.foto.size / 1024)} KB). <button type="button" className="botao botao-fraco" onClick={() => muda('foto', null)}>Remover</button></p>}
+          {e.foto && <p className="com-icone"><Icone nome="checkCirculo" tamanho={18} />Foto pronta ({Math.round(e.foto.size / 1024)} KB). <button type="button" className="botao botao-fraco" onClick={() => muda('foto', null)}>Remover</button></p>}
         </>
       )}
 
@@ -308,8 +313,8 @@ export function AssistentePedido() {
         <>
           <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Conferir e enviar</h1>
           <div className="cartao">
-            <p><b>{e.tipo && TIPOS_AJUDA[e.tipo].emoji} {e.tipo && TIPOS_AJUDA[e.tipo].rotulo}</b> · {e.pessoas} pessoa(s){e.urgente ? ' · PERIGO AGORA' : ''}</p>
-            <p>{e.cidade || 'Cidade não informada'} · {e.lat != null ? 'local marcado ✓' : 'SEM LOCAL'}</p>
+            <p className="com-icone">{e.tipo && <IconeTipo tipo={e.tipo} tamanho={32} />}<b>{e.tipo && TIPOS_AJUDA[e.tipo].rotulo}</b> · {e.pessoas} pessoa(s){e.urgente ? ' · PERIGO AGORA' : ''}</p>
+            <p>{e.cidade || 'Cidade não informada'} · {e.lat != null ? 'local marcado' : 'SEM LOCAL'}</p>
             <p>Telefone: {e.telefone || 'NÃO INFORMADO'}</p>
           </div>
           <div className="info">
@@ -334,7 +339,7 @@ export function AssistentePedido() {
       <div className="passo-acoes">
         {passo === 'enviar' ? (
           <button type="button" className="botao botao-sos botao-largo" style={{ minHeight: 72, fontSize: '1.3rem' }} onClick={enviar} disabled={!e.consentimento}>
-            🆘 ENVIAR PEDIDO
+            <Icone nome="boia" tamanho={22} /> ENVIAR PEDIDO
           </button>
         ) : (
           passo !== 'tipo' && passo !== 'perigo' && (

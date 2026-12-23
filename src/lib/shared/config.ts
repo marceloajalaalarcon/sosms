@@ -9,13 +9,13 @@ export const REGIAO = {
 };
 
 export const TIPOS_AJUDA = {
-  resgate: { rotulo: 'Resgate', emoji: '🆘', descricao: 'Pessoas ilhadas ou em perigo' },
-  agua: { rotulo: 'Água', emoji: '💧', descricao: 'Água potável' },
-  comida: { rotulo: 'Comida', emoji: '🍞', descricao: 'Alimentos' },
-  abrigo: { rotulo: 'Abrigo', emoji: '🏠', descricao: 'Lugar para ficar' },
-  remedio: { rotulo: 'Remédio', emoji: '💊', descricao: 'Remédio ou atendimento' },
-  barco: { rotulo: 'Barco', emoji: '🚤', descricao: 'Transporte pela água' },
-  outro: { rotulo: 'Outro', emoji: '➕', descricao: 'Outra necessidade' },
+  resgate: { rotulo: 'Resgate', descricao: 'Pessoas ilhadas ou em perigo' },
+  agua: { rotulo: 'Água', descricao: 'Água potável' },
+  comida: { rotulo: 'Comida', descricao: 'Alimentos' },
+  abrigo: { rotulo: 'Abrigo', descricao: 'Lugar para ficar' },
+  remedio: { rotulo: 'Remédio', descricao: 'Remédio ou atendimento' },
+  barco: { rotulo: 'Barco', descricao: 'Transporte pela água' },
+  outro: { rotulo: 'Outro', descricao: 'Outra necessidade' },
 } as const;
 export type TipoAjuda = keyof typeof TIPOS_AJUDA;
 export const LISTA_TIPOS = Object.keys(TIPOS_AJUDA) as TipoAjuda[];

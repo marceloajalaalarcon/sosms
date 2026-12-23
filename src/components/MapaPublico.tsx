@@ -10,7 +10,7 @@ import { useDadosPublicos } from './useDadosPublicos';
 import { useNoticias } from './useNoticias';
 import { PilulaNoticias } from './PilulaNoticias';
 import { CartaoPedido, classeNivel, seloPedido } from './CartaoPedido';
-import { Icone, Marca } from './Icone';
+import { Icone, IconeTipo, Marca } from './Icone';
 import { COR_NIVEL, COR_STATUS, minutosEsperando, pontuacao, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
 import { STATUS_PEDIDO, TIPOS_AJUDA, type TipoAjuda } from '@/lib/shared/config';
 
@@ -146,7 +146,7 @@ export function MapaPublico() {
           <div className={`detalhe ${classeNivel(selecionado, agora)}`} role="dialog" aria-label="Detalhe do pedido">
             <button type="button" className="detalhe-fechar" aria-label="Fechar detalhe" onClick={() => setSel(null)}><Icone nome="x" tamanho={18} /></button>
             <span className="selo">{seloPedido(selecionado, agora)} · {selecionado.status === 'aberto' ? `esperando há ${textoEspera(minutosEsperando(selecionado, agora))}` : STATUS_PEDIDO[selecionado.status]}</span>
-            <h3><span aria-hidden="true">{TIPOS_AJUDA[selecionado.tipo].emoji}</span> {TIPOS_AJUDA[selecionado.tipo].rotulo}</h3>
+            <h3 className="com-icone"><IconeTipo tipo={selecionado.tipo} tamanho={34} />{TIPOS_AJUDA[selecionado.tipo].rotulo}</h3>
             <p>
               {selecionado.cidade} · {selecionado.pessoas} {selecionado.pessoas === 1 ? 'pessoa' : 'pessoas'}
               {selecionado.tem_vulneravel ? ' · tem criança, idoso ou doente' : ''}

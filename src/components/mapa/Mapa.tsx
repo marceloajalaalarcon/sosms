@@ -217,7 +217,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
             `Esperando há ${textoEspera(minutosEsperando(p))}`,
             STATUS_PEDIDO[p.status],
             'Local aproximado (deslocado 200–500 m para proteger a família).',
-          ], `${TIPOS_AJUDA[p.tipo].emoji} ${TIPOS_AJUDA[p.tipo].rotulo}`))
+          ], TIPOS_AJUDA[p.tipo].rotulo))
           .addTo(m);
       });
       const abrirBalao = (camada: 'abrigos' | 'pontos' | 'bloqueios') =>
@@ -227,13 +227,13 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
           let el: HTMLElement | null = null;
           if (camada === 'abrigos') {
             const a = pr.abrigos?.find((x) => x.id === id);
-            if (a) el = balao([a.endereco, a.cidade, a.capacidade != null ? `Vagas: ${Math.max(0, (a.capacidade ?? 0) - (a.ocupacao ?? 0))} de ${a.capacidade}` : null, a.aceita.length ? `Aceita: ${a.aceita.join(', ')}` : null, a.contato_publico ? `Contato oficial: ${a.contato_publico}` : null, `Atualizado: ${dataBR(a.atualizado_em)}`], `🏠 ${a.nome}`);
+            if (a) el = balao([a.endereco, a.cidade, a.capacidade != null ? `Vagas: ${Math.max(0, (a.capacidade ?? 0) - (a.ocupacao ?? 0))} de ${a.capacidade}` : null, a.aceita.length ? `Aceita: ${a.aceita.join(', ')}` : null, a.contato_publico ? `Contato oficial: ${a.contato_publico}` : null, `Atualizado: ${dataBR(a.atualizado_em)}`], a.nome);
           } else if (camada === 'pontos') {
             const p = pr.pontos?.find((x) => x.id === id);
-            if (p) el = balao([p.endereco, p.cidade, p.precisa_agora.length ? `PRECISA AGORA: ${p.precisa_agora.join(', ')}` : null, p.aceita.length ? `Recebe: ${p.aceita.join(', ')}` : null, p.horario, `Atualizado: ${dataBR(p.atualizado_em)}`], `📦 ${p.nome}`);
+            if (p) el = balao([p.endereco, p.cidade, p.precisa_agora.length ? `PRECISA AGORA: ${p.precisa_agora.join(', ')}` : null, p.aceita.length ? `Recebe: ${p.aceita.join(', ')}` : null, p.horario, `Atualizado: ${dataBR(p.atualizado_em)}`], p.nome);
           } else {
             const b = pr.bloqueios?.find((x) => x.id === id);
-            if (b) el = balao([b.trecho, b.tipo.replace('_', ' '), `Fonte oficial · ${dataBR(b.atualizado_em)}`], `⛔ ${b.rodovia}`);
+            if (b) el = balao([b.trecho, b.tipo.replace('_', ' '), `Fonte oficial · ${dataBR(b.atualizado_em)}`], `Bloqueio · ${b.rodovia}`);
           }
           if (el) new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(el).addTo(m);
         });

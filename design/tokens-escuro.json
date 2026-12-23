@@ -29,7 +29,11 @@
   "btn-teal": "#007a77",
   "btn-red": "#c22525",
   "btn-orange": "#c24e02",
-  "btn-green": "#147a49"
+  "btn-green": "#147a49",
+  "chip-azul": "#0b2b3a",
+  "azul-ink": "#6fd0f0",
+  "chip-roxo": "#241a45",
+  "roxo-ink": "#b9a5ff"
  },
  "pairs": [
   [
@@ -123,6 +127,14 @@
   [
    "on-accent",
    "btn-green"
+  ],
+  [
+   "azul-ink",
+   "chip-azul"
+  ],
+  [
+   "roxo-ink",
+   "chip-roxo"
   ]
  ],
  "font": {

@@ -8,6 +8,7 @@ import { EMERGENCIA, TIPOS_AJUDA, type TipoAjuda } from '@/lib/shared/config';
 import { textoEspera } from '@/lib/shared/prioridade';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import type { Bloqueio } from './mapa/Mapa';
+import { Icone, IconeTipo } from './Icone';
 
 type Detalhe = {
   id: string; tipo: TipoAjuda; pessoas: number; cidade: string; status: string; tem_vulneravel: boolean;
@@ -89,7 +90,7 @@ export function Atendimento({ id }: { id: string }) {
     setOcupado(false);
     if (!r.ok) return setMsg(r.erro);
     const textos: Record<string, string> = {
-      concluido: '✅ Entrega confirmada com o código. Obrigado!',
+      concluido: 'Entrega confirmada com o código. Obrigado!',
       aguardando_confirmacao: 'Registrado. O pedido fecha quando a pessoa confirmar no celular dela.',
       codigo_errado: 'Código não confere. Peça para a pessoa ler de novo.',
       bloqueado: 'Muitas tentativas erradas. Agora só a pessoa pode confirmar pelo celular dela.',
@@ -102,7 +103,7 @@ export function Atendimento({ id }: { id: string }) {
   if (!liberado) {
     return (
       <div className="pagina">
-        <h1>⚠️ Antes de sair</h1>
+        <h1 className="titulo-estado espera-cor"><Icone nome="escudo" tamanho={30} />Antes de sair</h1>
         <p>O site não manda ninguém para o perigo sem avisar. Confirme cada item:</p>
         {CUIDADOS.map((c, i) => (
           <label key={i} className="cartao camada-item" style={{ alignItems: 'flex-start' }}>
@@ -129,16 +130,16 @@ export function Atendimento({ id }: { id: string }) {
 
   return (
     <div className="pagina">
-      <h1>{TIPOS_AJUDA[d.tipo].emoji} {TIPOS_AJUDA[d.tipo].rotulo} · {d.pessoas} pessoa(s)</h1>
-      <div className="contador" aria-live="off">⏱️ {textoEspera(decorrido)}</div>
+      <h1 className="com-icone"><IconeTipo tipo={d.tipo} tamanho={40} />{TIPOS_AJUDA[d.tipo].rotulo} · {d.pessoas} pessoa(s)</h1>
+      <div className="contador" aria-live="off"><Icone nome="relogio" tamanho={30} /> {textoEspera(decorrido)}</div>
       <p className="pequeno" style={{ textAlign: 'center' }}>Prazo: {textoEspera(restante)} restantes. Se vencer, o pedido volta para a fila.</p>
 
       <div className="cartao">
         {d.nome && <p><b>Nome:</b> {d.nome}</p>}
         <p><b>Telefone:</b> {tel}</p>
         <div className="grade-botoes">
-          <a className="botao botao-azul" href={`tel:${tel}`}>📞 Ligar</a>
-          <a className="botao" href={`https://wa.me/55${tel}`} target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+          <a className="botao botao-azul" href={`tel:${tel}`}><Icone nome="telefone" /> Ligar</a>
+          <a className="botao" href={`https://wa.me/55${tel}`} target="_blank" rel="noopener noreferrer"><Icone nome="mensagem" /> WhatsApp</a>
         </div>
         {d.endereco && <p><b>Endereço/referência:</b> {d.endereco}</p>}
         <p><b>Cidade:</b> {d.cidade}</p>
@@ -156,13 +157,13 @@ export function Atendimento({ id }: { id: string }) {
       {rota && <p>{(rota.distanciaM / 1000).toFixed(1)} km · ~{Math.round(rota.duracaoS / 60)} min · fonte: {rota.fonte}</p>}
       {bloqueios.length > 0 && (
         <div className="alerta" role="alert">
-          <b>⛔ Bloqueio oficial no caminho:</b>
+          <b className="com-icone"><Icone nome="proibido" tamanho={18} />Bloqueio oficial no caminho:</b>
           <ul>{bloqueios.map((b) => <li key={b.id}>{b.rodovia} — {b.trecho} ({b.tipo.replace('_', ' ')}) · <a href={b.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a></li>)}</ul>
         </div>
       )}
       {avisoRota && <p className="info">{avisoRota}</p>}
       <div className="grade-botoes">
-        <button className="botao botao-azul" onClick={tracarRota}>🧭 Traçar rota aqui</button>
+        <button className="botao botao-azul" onClick={tracarRota}><Icone nome="bussola" /> Traçar rota aqui</button>
         <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
         <a className="botao" href={`https://waze.com/ul?ll=${lat},${lng}&navigate=yes`} target="_blank" rel="noopener noreferrer">Abrir no Waze</a>
         <a className="botao" href={`geo:${lat},${lng}`}>Outro app de mapas</a>
@@ -173,9 +174,9 @@ export function Atendimento({ id }: { id: string }) {
       <input id="codigo" className="entrada" inputMode="numeric" pattern="\d{4}" maxLength={4} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoComplete="off" />
       {msg && <div className="info" role="status">{msg}</div>}
       <div className="grade-botoes" style={{ marginTop: 10 }}>
-        <button className="botao botao-verde" disabled={ocupado || codigo.length !== 4} onClick={() => entregar(true)}>✅ Entreguei (com código)</button>
+        <button className="botao botao-verde" disabled={ocupado || codigo.length !== 4} onClick={() => entregar(true)}><Icone nome="checkCirculo" /> Entreguei (com código)</button>
         <button className="botao" disabled={ocupado} onClick={() => entregar(false)}>Entreguei, sem código</button>
-        <button className="botao" disabled={ocupado} onClick={() => acao('estender')}>⏳ Ainda estou indo (+1 h)</button>
+        <button className="botao" disabled={ocupado} onClick={() => acao('estender')}><Icone nome="relogio" /> Ainda estou indo (+1 h)</button>
         <button className="botao botao-fraco" disabled={ocupado} onClick={() => acao('desistir')}>Não consigo ir (devolver)</button>
       </div>
       <div className="info">Emergência: <a href={`tel:${EMERGENCIA.bombeiros}`}>193 Bombeiros</a> · <a href={`tel:${EMERGENCIA.defesaCivil}`}>199 Defesa Civil</a> · <a href={`tel:${EMERGENCIA.samu}`}>192 SAMU</a></div>

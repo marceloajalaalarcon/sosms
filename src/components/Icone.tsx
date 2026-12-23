@@ -21,6 +21,24 @@ const P = {
   jornal: <><path d="M4 22h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0V9" /><path d="M18 14h-8M15 18h-5M10 6h8v4h-8z" /></>,
   painel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 20v-6" /></>,
   x: <path d="M18 6 6 18M6 6l12 12" />,
+  boia: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /><path d="m5.6 5.6 3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6" /></>,
+  gota: <path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11Z" />,
+  talheres: <><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8M7 7h4" /><path d="M17 21V3c-2 1-3 3.5-3 7v4h3" /></>,
+  pilula: <><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" /><path d="m8.5 8.5 7 7" /></>,
+  barco: <><path d="M2 20c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0" /><path d="M4 16 3 12h18l-2.5 4" /><path d="M12 12V4l6 6" /></>,
+  check: <path d="M20 6 9 17l-5-5" />,
+  checkCirculo: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
+  relogio: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  camera: <><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" /><circle cx="12" cy="13" r="3.5" /></>,
+  lixeira: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
+  bussola: <><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
+  mensagem: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />,
+  escudo: <><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></>,
+  pacote: <><path d="m3 7 9-4 9 4-9 4-9-4Z" /><path d="M3 7v10l9 4 9-4V7M12 11v10" /></>,
+  proibido: <><circle cx="12" cy="12" r="9" /><path d="M7 12h10" /></>,
+  usuario: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  bandeira: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
+  sair: <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />,
 } as const;
 
 export type NomeIcone = keyof typeof P;
@@ -44,4 +62,19 @@ export function Marca({ comLink = true }: { comLink?: boolean }) {
     </>
   );
   return comLink ? <Link href="/" className="marca">{corpo}</Link> : <div className="marca">{corpo}</div>;
+}
+
+/** Ícone do tipo de ajuda num quadradinho com a cor do tipo (igual em cartão, detalhe e assistente). */
+export function IconeTipo({ tipo, tamanho = 40 }: { tipo: string; tamanho?: number }) {
+  const MAPA: Record<string, NomeIcone> = { resgate: 'boia', agua: 'gota', comida: 'talheres', abrigo: 'casa', remedio: 'pilula', barco: 'barco', outro: 'mais' };
+  return (
+    <span className={`tipo-icone t-${tipo}`} style={{ width: tamanho, height: tamanho }} aria-hidden="true">
+      <Icone nome={MAPA[tipo] ?? 'mais'} tamanho={Math.round(tamanho * 0.52)} traco={2.2} />
+    </span>
+  );
+}
+
+/** Título com ícone à esquerda (substitui emoji em títulos e avisos). */
+export function ComIcone({ nome, children, tamanho = 20 }: { nome: NomeIcone; children: React.ReactNode; tamanho?: number }) {
+  return <span className="com-icone"><Icone nome={nome} tamanho={tamanho} />{children}</span>;
 }

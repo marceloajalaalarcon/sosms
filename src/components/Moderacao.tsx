@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { chamar, postar } from '@/lib/cliente/api';
 import { FONTES_OFICIAIS } from '@/lib/shared/config';
+import { Icone } from './Icone';
 
 type Dados = {
   papel: string;
@@ -36,7 +37,7 @@ export function Moderacao() {
     carregar();
   }, [carregar]);
 
-  const acao = async (corpo: Record<string, unknown>, ok = 'Feito ✓') => {
+  const acao = async (corpo: Record<string, unknown>, ok = 'Feito.') => {
     const r = await postar<{ telefone?: string }>('/api/moderacao', corpo);
     setMsg(r.ok ? ok : r.erro);
     if (r.ok) carregar();
@@ -74,8 +75,8 @@ export function Moderacao() {
       <p className="pequeno">Ligue para o telefone, confirme que a pessoa existe e é dona do número, e só então verifique. Ver o telefone fica registrado.</p>
       {d.voluntarios.map((v) => (
         <div key={v.id} className="cartao">
-          <b>{v.nome || '(sem nome)'}</b> · {v.cidade || '—'} · {v.papel} · {v.verificado ? '✅ verificado' : '⏳ pendente'}
-          {tel[v.id] && <p>📞 <a href={`tel:${tel[v.id]}`}>{tel[v.id]}</a></p>}
+          <b>{v.nome || '(sem nome)'}</b> · {v.cidade || '—'} · {v.papel} · <span className={`etiqueta ${v.verificado ? 'etiqueta-ok' : 'etiqueta-espera'}`}>{v.verificado ? 'verificado' : 'pendente'}</span>
+          {tel[v.id] && <p className="com-icone"><Icone nome="telefone" tamanho={16} /><a href={`tel:${tel[v.id]}`}>{tel[v.id]}</a></p>}
           <div className="linha" style={{ marginTop: 8 }}>
             <button className="botao botao-fraco" onClick={async () => { const r = await acao({ acao: 'telefone', voluntario: v.id }, 'Telefone exibido (registrado no log)'); if (r.ok) setTel((t) => ({ ...t, [v.id]: r.telefone ?? 'sem telefone' })); }}>Ver telefone</button>
             <button className="botao" onClick={() => acao({ acao: 'verificar', voluntario: v.id, verificado: !v.verificado })}>{v.verificado ? 'Revogar' : 'Verificar'}</button>
