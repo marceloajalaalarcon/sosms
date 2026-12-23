@@ -7,7 +7,6 @@
     "build": "next build && node scripts/limpar-pacote.mjs",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "teste:vazamento": "node scripts/teste-vazamento.mjs",
     "postinstall": "node scripts/copiar-worker-mapa.mjs",
     "verificar:pacote": "node scripts/verificar-pacote.mjs",
     "verificar": "tsc --noEmit && npm run build && node scripts/verificar-pacote.mjs"
