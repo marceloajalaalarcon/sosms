@@ -9,12 +9,21 @@ import { dentroDoLimite, erro, ipDoCliente, logErro, origemValida } from '@/lib/
 export const runtime = 'nodejs';
 
 const esquema = z.discriminatedUnion('modo', [
-  z.object({ modo: z.literal('link'), email: z.email().max(200), turnstile: z.string().min(10) }),
   z.object({ modo: z.literal('senha'), email: z.email().max(200), senha: z.string().min(10).max(200), turnstile: z.string().min(10) }),
   z.object({ modo: z.literal('cadastro'), email: z.email().max(200), senha: z.string().min(10).max(200), turnstile: z.string().min(10) }),
 ]);
 
-const MSG_LINK = 'Se este e-mail puder entrar, um link chegará em instantes. Confira o spam.';
+// Erros do cadastro que podem ser ditos sem ajudar atacante (nenhum revela dado de terceiros além do que o Auth já revela).
+const ERROS_CADASTRO: Record<string, string> = {
+  captcha_failed: 'A verificação anti-robô falhou. Recarregue a página e tente de novo.',
+  weak_password: 'Senha fraca. Use 10 caracteres ou mais, misturando letras e números.',
+  user_already_exists: 'Não foi possível criar conta com este e-mail. Se você já tem conta, use “Entrar”.',
+  email_exists: 'Não foi possível criar conta com este e-mail. Se você já tem conta, use “Entrar”.',
+  signup_disabled: 'Cadastro de voluntários fechado no momento.',
+  over_email_send_rate_limit: 'Muitos cadastros agora. Tente de novo em 1 hora.',
+  over_request_rate_limit: 'Muitas tentativas. Espere alguns minutos.',
+  email_address_invalid: 'Este e-mail não foi aceito. Confira se está certo.',
+};
 
 export async function POST(req: NextRequest) {
   if (!origemValida(req)) return erro(403, 'Origem não permitida');
@@ -30,22 +39,16 @@ export async function POST(req: NextRequest) {
   const site = configurado && !(ehLocal && process.env.NODE_ENV === 'production') ? configurado : new URL(req.url).origin;
   const d = v.data;
 
-  if (d.modo === 'link') {
-    const { error } = await sb.auth.signInWithOtp({
-      email: d.email,
-      options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar`, shouldCreateUser: true },
-    });
-    if (error) logErro('login-link', error);
-    return NextResponse.json({ ok: true, mensagem: MSG_LINK });
-  }
-
   if (d.modo === 'cadastro') {
     const { data, error } = await sb.auth.signUp({
       email: d.email,
       password: d.senha,
       options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar` },
     });
-    if (error) logErro('cadastro', error);
+    if (error) {
+      logErro('cadastro', error);
+      return erro(error.status === 429 ? 429 : 400, ERROS_CADASTRO[error.code ?? ''] ?? 'Não foi possível criar a conta agora (ref. no log). Tente de novo.');
+    }
     // Com "Confirm email" desligado no Supabase, a conta já nasce com sessão (cookie httpOnly gravado acima).
     // Continua sem acesso a dados de vítimas até um moderador verificar o voluntário.
     if (!error && data.session) return NextResponse.json({ ok: true, entrou: true });
