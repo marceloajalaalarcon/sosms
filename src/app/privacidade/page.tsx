@@ -26,7 +26,8 @@ export default function Privacidade() {
         <ul>
           <li><b>Público:</b> só um ponto aproximado (200 a 500 m de distância), o tipo de ajuda e a cidade.</li>
           <li><b>Voluntário que aceitou seu pedido:</b> endereço, telefone e recado. Fica registrado quem viu e quando.</li>
-          <li>Ninguém vende, compartilha ou usa seus dados para outra coisa.</li>
+          <li><b>Para descobrir sua cidade</b>, enviamos ao OpenStreetMap um ponto arredondado (cerca de 1 km), sem nome nem telefone. O local exato não vai.</li>
+          <li>Ninguém vende seus dados nem usa para outra coisa.</li>
         </ul>
       </Bloco>
       <Bloco titulo="Por quanto tempo" icone="relogio">

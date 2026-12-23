@@ -14,6 +14,8 @@ export type ItemFila = {
   estado: 'pendente' | 'enviando' | 'enviado' | 'recusado';
   tentativas: number;
   ultimoErro?: string;
+  /** Não tentar antes disto (limite de pedidos atingido). */
+  esperarAte?: number;
   resultado?: { id: string; codigo: string | null };
 };
 
@@ -63,6 +65,7 @@ export async function removerDaFila(idCliente: string) {
 }
 
 let enviando = false;
+let preferido: string | null = null;
 let novaTentativa: ReturnType<typeof setTimeout> | null = null;
 
 /** Falha passageira: tenta de novo logo (5 s, 10 s, 20 s, até 30 s), sem esperar o ciclo de 30 s. */
@@ -75,48 +78,59 @@ function agendarNovaTentativa(tentativas: number) {
   }, espera);
 }
 
-/** Tenta enviar tudo que está pendente. O widget anti-robô usa uma caixa fixa da página. */
-export async function processarFila(containerTurnstile?: HTMLElement | null): Promise<void> {
+/** Envia 1 item. false = sem rede: não adianta tentar os outros agora. */
+async function enviarItem(item: ItemFila): Promise<boolean> {
+  const tentativas = item.tentativas + 1;
+  const adiar = async (ultimoErro: string, esperarAte?: number) => {
+    await salvarItem(item.idCliente, { estado: 'pendente', tentativas, ultimoErro, esperarAte });
+    if (!esperarAte) agendarNovaTentativa(tentativas);
+  };
+  await salvarItem(item.idCliente, { estado: 'enviando' });
+  let r: Response;
+  try {
+    const corpo = new FormData();
+    corpo.set('dados', JSON.stringify({ ...item.dados, turnstile: await obterTokenTurnstile() }));
+    if (item.foto) corpo.set('foto', item.foto, 'foto.jpg');
+    r = await fetch('/api/pedidos', { method: 'POST', body: corpo, signal: AbortSignal.timeout(45000) });
+  } catch {
+    await adiar('Sem conexão');
+    return false;
+  }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.ok) {
+    await guardarMeuPedido({ id: j.id, token: item.dados.token, codigo: j.codigo, tipo: item.dados.tipo, criadoEm: item.criadoEm });
+    await salvarItem(item.idCliente, { estado: 'enviado', resultado: { id: j.id, codigo: j.codigo }, foto: null, ultimoErro: undefined });
+  } else if (r.status === 429) {
+    await adiar(j.erro ?? 'Muitos pedidos. Aguarde um pouco.', Date.now() + 5 * 60000); // insistir a cada 30 s não resolve
+  } else if (r.status >= 500 || r.status === 403) {
+    await adiar(j.erro ?? 'Tentando de novo'); // erro nosso ou anti-robô
+  } else {
+    await salvarItem(item.idCliente, { estado: 'recusado', tentativas, ultimoErro: j.erro ?? 'Pedido recusado' });
+  }
+  return true;
+}
+
+/**
+ * Envia tudo que está pendente. `idPrimeiro` (o pedido que a pessoa acabou de mandar) passa na
+ * frente. Um pedido com problema NÃO segura os outros: a fila segue para o próximo.
+ */
+export async function processarFila(idPrimeiro?: string): Promise<void> {
+  if (idPrimeiro) preferido = idPrimeiro; // se já há envio em andamento, ele entra em seguida
   if (enviando || !navigator.onLine) return;
   enviando = true;
+  const tentados = new Set<string>();
   try {
-    const fila = await lerFila();
-    for (const item of fila.filter((i) => i.estado === 'pendente' || i.estado === 'enviando')) {
-      await salvarItem(item.idCliente, { estado: 'enviando' });
-      let token: string;
-      try {
-        token = await obterTokenTurnstile(containerTurnstile);
-      } catch {
-        await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: 'Sem conexão para a verificação anti-robô' });
-        agendarNovaTentativa(item.tentativas + 1);
-        return;
-      }
-      const corpo = new FormData();
-      corpo.set('dados', JSON.stringify({ ...item.dados, turnstile: token }));
-      if (item.foto) corpo.set('foto', item.foto, 'foto.jpg');
-      let r: Response | null = null;
-      try {
-        r = await fetch('/api/pedidos', { method: 'POST', body: corpo, signal: AbortSignal.timeout(45000) });
-      } catch {
-        r = null;
-      }
-      if (!r) {
-        await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: 'Sem conexão' });
-        agendarNovaTentativa(item.tentativas + 1);
-        return;
-      }
-      const j = await r.json().catch(() => ({}));
-      if (r.ok && j.ok) {
-        await guardarMeuPedido({ id: j.id, token: item.dados.token, codigo: j.codigo, tipo: item.dados.tipo, criadoEm: item.criadoEm });
-        await salvarItem(item.idCliente, { estado: 'enviado', resultado: { id: j.id, codigo: j.codigo }, foto: null });
-      } else if (r.status >= 500 || r.status === 429 || r.status === 403) {
-        // erro nosso, limite ou anti-robô: tenta de novo depois
-        await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: j.erro ?? 'Tentando de novo' });
-        agendarNovaTentativa(item.tentativas + 1);
-        return;
-      } else {
-        await salvarItem(item.idCliente, { estado: 'recusado', ultimoErro: j.erro ?? 'Pedido recusado' });
-      }
+    for (;;) {
+      if (preferido) tentados.delete(preferido);
+      const daVez = preferido;
+      preferido = null;
+      const espera = (await lerFila()) // relê sempre: pode ter entrado pedido novo durante o envio
+        .filter((i) => (i.estado === 'pendente' || i.estado === 'enviando') && !tentados.has(i.idCliente))
+        .filter((i) => i.idCliente === daVez || (i.esperarAte ?? 0) <= Date.now())
+        .sort((a, b) => Number(b.idCliente === daVez) - Number(a.idCliente === daVez) || b.criadoEm - a.criadoEm);
+      if (!espera.length) break;
+      tentados.add(espera[0].idCliente);
+      if (!(await enviarItem(espera[0]))) break;
     }
     // Enviados há mais de 1 dia saem da fila (o pedido continua em "Meu pedido").
     await update<ItemFila[]>(CHAVE_FILA, (l = []) => l.filter((i) => !(i.estado === 'enviado' && Date.now() - i.criadoEm > 86400000)));

@@ -14,6 +14,11 @@ export const maxDuration = 20;
 
 const BUCKET = 'fotos-pedidos';
 
+/** O site chama ao abrir "Conferir e enviar", só para o servidor já estar acordado no envio. */
+export function GET() {
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(req: NextRequest) {
   if (!origemValida(req)) return erro(403, 'Origem não permitida');
   const tamanho = Number(req.headers.get('content-length') ?? 0);
@@ -44,29 +49,31 @@ export async function POST(req: NextRequest) {
   // Em PARALELO o que não depende um do outro (antes era tudo em fila: cada passo
   // esperava o anterior). Nada aqui grava no banco: limites só contam depois do anti-robô.
   const foto = form.get('foto');
-  const [humano, ativos, fotoPronta] = await Promise.all([
+  const [humano, repetido, ativos, fotoPronta] = await Promise.all([
     conferirTurnstile(d.turnstile, ip),
+    // Reenvio de pedido que JÁ foi gravado (a resposta se perdeu na rede): não conta nos limites.
+    sb.from('pedidos_ajuda').select('id').eq('id_cliente', d.idCliente).eq('token_gestao_hash', hashToken(d.token)).limit(1).then((r) => !!r.data?.length),
     sb.rpc('pedidos_ativos_do_telefone', { p_telefone_hash: telefoneHash }).then((r) => r.data),
     foto instanceof File && foto.size > 0 ? prepararFoto(foto) : Promise.resolve(null),
   ]);
   if (!humano) return erro(403, 'Verificação anti-robô falhou. Tente de novo.');
 
+  if (!repetido && typeof ativos === 'number' && ativos >= 2) {
+    return erro(409, 'Já existem pedidos abertos com este telefone. Abra "Meu pedido" para renovar ou cancelar.');
+  }
   // Limites: 5 pedidos por IP por hora (abrigo/escola com wi-fi compartilhado tem folga)
   // e 3 por telefone por 24 h.
-  const [ipOk, telOk] = await Promise.all([
+  const [ipOk, telOk] = repetido ? [true, true] : await Promise.all([
     dentroDoLimite('pedido-ip', 'ip', ip, 5, 3600),
     dentroDoLimite('pedido-tel', 'tel', d.telefone, 3, 86400),
   ]);
   if (!ipOk) return erro(429, 'Muitos pedidos deste aparelho. Aguarde um pouco ou ligue 193.');
   if (!telOk) return erro(429, 'Este telefone já fez muitos pedidos hoje. Veja "Meu pedido".');
 
-  if (typeof ativos === 'number' && ativos >= 2) {
-    return erro(409, 'Já existem pedidos abertos com este telefone. Abra "Meu pedido" para renovar ou cancelar.');
-  }
   if (fotoPronta && 'erro' in fotoPronta) return fotoPronta.erro;
 
   // ---------- Foto opcional: sobe ao mesmo tempo em que o pedido é gravado ----------
-  const fotoId: string | null = fotoPronta ? randomUUID() : null; // nome aleatório: nunca nome/telefone da vítima
+  const fotoId: string | null = fotoPronta && !repetido ? randomUUID() : null; // nome aleatório: nunca nome/telefone da vítima
   const envioFoto = fotoPronta && fotoId
     ? sb.storage.from(BUCKET).upload(`${fotoId}.bin`, cifrarFoto(fotoPronta.limpa), { contentType: 'application/octet-stream', upsert: false })
     : null;

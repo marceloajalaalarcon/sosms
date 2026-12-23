@@ -75,3 +75,31 @@ export function obterLocalizacao({ alvoM = 15, melhorarPorMs = 12000, aoMelhorar
 }
 
 export const textoPrecisao = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`);
+
+const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const cidadesVistas = new Map<string, string>();
+
+/**
+ * Município do ponto (Nominatim/OpenStreetMap). PRIVACIDADE: manda o ponto arredondado
+ * em 0,01 grau (~1 km), nunca o local exato da vítima. Falhou = null (a pessoa digita).
+ */
+export async function cidadeDoPonto(lat: number, lng: number, conhecidas: readonly string[], signal: AbortSignal): Promise<string | null> {
+  const chave = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const vista = cidadesVistas.get(chave);
+  if (vista) return vista;
+  try {
+    const r = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=pt-BR&lat=${lat.toFixed(2)}&lon=${lng.toFixed(2)}`,
+      { signal },
+    );
+    if (!r.ok) return null;
+    const a = (await r.json())?.address ?? {};
+    const nome = a.municipality ?? a.city ?? a.town ?? a.village;
+    if (typeof nome !== 'string') return null;
+    const cidade = conhecidas.find((c) => semAcento(c) === semAcento(nome)) ?? nome.slice(0, 80);
+    cidadesVistas.set(chave, cidade);
+    return cidade;
+  } catch {
+    return null;
+  }
+}

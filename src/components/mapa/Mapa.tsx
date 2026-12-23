@@ -34,6 +34,8 @@ type Props = {
   precisaoM?: number | null;
   /** `erroM`: quanto um toque pode errar no zoom atual, em metros. */
   onClicarMapa?: (lngLat: [number, number], erroM: number) => void;
+  /** Rua mais próxima do marcador (null = nenhuma perto). Lida do mapa já baixado: nada sai do aparelho. */
+  onRua?: (rua: string | null) => void;
   mostrarControleCamadas?: boolean;
   className?: string;
 };
@@ -136,6 +138,33 @@ function circulo([lng, lat]: [number, number], raioM: number): GeoJSON.Feature {
 
 /** Quanto um toque de dedo (~15 px) pode errar neste zoom, em metros. */
 const erroDoToque = (zoom: number, lat: number) => Math.round((15 * 78271.5 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom);
+
+/** Nome da rua a até 60 m do ponto, procurado nos dados do mapa que já estão no aparelho. */
+function ruaPerto(m: maplibregl.Map, lng: number, lat: number): string | null {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180);
+  const ky = 111320;
+  let melhor: string | null = null;
+  let menor = 60;
+  for (const f of m.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' })) {
+    const nome = f.properties?.name as string | undefined;
+    if (!nome) continue;
+    const linhas = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
+    for (const l of linhas) {
+      for (let i = 1; i < l.length; i++) {
+        // distância do ponto (na origem) ao trecho a–b, em metros
+        const ax = (l[i - 1][0] - lng) * kx, ay = (l[i - 1][1] - lat) * ky;
+        const dx = (l[i][0] - lng) * kx - ax, dy = (l[i][1] - lat) * ky - ay;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+        const dist = Math.hypot(ax + t * dx, ay + t * dy);
+        if (dist < menor) {
+          menor = dist;
+          melhor = nome;
+        }
+      }
+    }
+  }
+  return melhor;
+}
 
 /** Margens para o MS não ficar embaixo da faixa de avisos, das camadas ou do painel. */
 function paddingMS() {
@@ -432,6 +461,14 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     if (!carregado || pLng == null || pLat == null) return;
     const m = mapa.current!;
     if (m.getZoom() < 15 || !m.getBounds().contains([pLng, pLat])) m.easeTo({ center: [pLng, pLat], zoom: Math.max(m.getZoom(), 16), duration: 700 });
+    if (!propsRef.current.onRua || !m.getSource('openmaptiles')) return;
+    // "idle" = mapa parado e com as ruas desta área já baixadas.
+    const achar = () => propsRef.current.onRua?.(ruaPerto(m, pLng, pLat));
+    m.once('idle', achar);
+    m.triggerRepaint();
+    return () => {
+      m.off('idle', achar);
+    };
   }, [carregado, pLng, pLat]);
 
   useEffect(() => {

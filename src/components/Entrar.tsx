@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { postar } from '@/lib/cliente/api';
 import { obterTokenTurnstile } from '@/lib/cliente/turnstile';
@@ -12,7 +12,6 @@ export function Entrar() {
   const [senha, setSenha] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const caixa = useRef<HTMLDivElement>(null);
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,7 +19,7 @@ export function Entrar() {
     setMsg(null);
     let turnstile = '';
     try {
-      turnstile = await obterTokenTurnstile(caixa.current!);
+      turnstile = await obterTokenTurnstile();
     } catch {
       setOcupado(false);
       return setMsg('Não foi possível fazer a verificação anti-robô. Confira a internet.');
@@ -29,7 +28,7 @@ export function Entrar() {
     if (r.ok && r.criado) {
       // Conta criada: entra direto, com um token anti-robô novo (cada token só vale uma vez).
       try {
-        turnstile = await obterTokenTurnstile(caixa.current!);
+        turnstile = await obterTokenTurnstile();
       } catch {
         setOcupado(false);
         setModo('senha');
@@ -67,7 +66,6 @@ export function Entrar() {
         <input id="email" className="entrada" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <label className="campo" htmlFor="senha">Senha {modo === 'cadastro' && <span className="pequeno">(mínimo 10 caracteres)</span>}</label>
         <input id="senha" className="entrada" type="password" minLength={10} autoComplete={modo === 'cadastro' ? 'new-password' : 'current-password'} required value={senha} onChange={(e) => setSenha(e.target.value)} />
-        <div ref={caixa} style={{ marginTop: 10 }} />
         {msg && <div className="info" role="status">{msg}</div>}
         <button className="botao botao-azul botao-largo" style={{ marginTop: 14 }} disabled={ocupado}>
           {ocupado ? 'Aguarde…' : modo === 'cadastro' ? 'Criar conta' : 'Entrar'}

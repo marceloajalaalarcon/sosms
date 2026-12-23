@@ -7,8 +7,8 @@ import { CIDADES_MS, EMERGENCIA, LISTA_TIPOS, REGIAO, TIPOS_AJUDA, VULNERAVEIS, 
 import { normalizarTelefone } from '@/lib/shared/validacao';
 import { enfileirar, lerFila, novoToken, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
 import { comprimirFoto } from '@/lib/cliente/imagem';
-import { carregarTurnstile } from '@/lib/cliente/turnstile';
-import { obterLocalizacao, textoPrecisao } from '@/lib/cliente/localizacao';
+import { carregarTurnstile, prepararTokenTurnstile } from '@/lib/cliente/turnstile';
+import { cidadeDoPonto, obterLocalizacao, textoPrecisao } from '@/lib/cliente/localizacao';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { Icone, IconeTipo } from './Icone';
 import { CodigoEntrega } from './MeusPedidos';
@@ -28,9 +28,11 @@ type Estado = {
   descricao: string;
   foto: Blob | null;
   consentimento: boolean;
+  /** O que foi preenchido sozinho a partir do ponto (para não trocar o que a pessoa digitou). */
+  auto: { cidade: string; endereco: string };
 };
 
-const INICIAL: Estado = { tipo: null, urgente: null, pessoas: 1, vulneraveis: [], lat: null, lng: null, precisao: null, cidade: '', endereco: '', telefone: '', nome: '', descricao: '', foto: null, consentimento: false };
+const INICIAL: Estado = { tipo: null, urgente: null, pessoas: 1, vulneraveis: [], lat: null, lng: null, precisao: null, cidade: '', endereco: '', telefone: '', nome: '', descricao: '', foto: null, consentimento: false, auto: { cidade: '', endereco: '' } };
 const PASSOS = ['tipo', 'perigo', 'pessoas', 'vulneraveis', 'local', 'contato', 'foto', 'enviar'] as const;
 type Passo = (typeof PASSOS)[number];
 
@@ -77,6 +79,12 @@ export function AssistentePedido() {
   useEffect(() => {
     carregarTurnstile().catch(() => {});
   }, []);
+  // Na última tela já deixa pronto o anti-robô e "acorda" o servidor (a 1ª chamada é a mais lenta).
+  useEffect(() => {
+    if (passo !== 'enviar') return;
+    prepararTokenTurnstile();
+    fetch('/api/pedidos').catch(() => {});
+  }, [passo]);
 
   // Acompanha o estado do pedido na fila depois de enviar
   useEffect(() => {
@@ -119,6 +127,28 @@ export function AssistentePedido() {
     );
   };
 
+  // Preenche cidade e rua a partir do ponto. Só mexe em campo vazio ou que NÓS preenchemos:
+  // o que a pessoa digitou nunca é trocado.
+  const preencher = (campo: 'cidade' | 'endereco', valor: string) =>
+    setE((s) => {
+      if (s[campo].trim() && s[campo] !== s.auto[campo]) return s;
+      return { ...s, [campo]: valor, auto: { ...s.auto, [campo]: valor } };
+    });
+  useEffect(() => {
+    if (e.lat == null || e.lng == null) return;
+    const { lat, lng } = e;
+    const busca = new AbortController();
+    // Espera o ponto assentar (o GPS vai corrigindo; a pessoa pode tocar várias vezes).
+    const t = setTimeout(async () => {
+      const cidade = await cidadeDoPonto(lat, lng, CIDADES_MS, busca.signal);
+      if (cidade && !busca.signal.aborted) preencher('cidade', cidade);
+    }, 1100);
+    return () => {
+      clearTimeout(t);
+      busca.abort();
+    };
+  }, [e.lat, e.lng]);
+
   const escolherFoto = async (arq: File | undefined) => {
     if (!arq) return muda('foto', null);
     if (!arq.type.startsWith('image/')) return setErroForm('Escolha uma foto.');
@@ -158,7 +188,7 @@ export function AssistentePedido() {
       },
     });
     setIdEnviado(idCliente);
-    processarFila(); // caixa anti-robô fixa: a <div> desta tela some com a troca de tela
+    processarFila(idCliente);
   };
 
   // ---------- Tela final ----------
@@ -183,14 +213,15 @@ export function AssistentePedido() {
           </>
         ) : (
           <>
-            <h1 ref={titulo} tabIndex={-1} className="titulo-estado espera-cor"><Icone nome="relogio" tamanho={30} />Salvo no celular — AINDA NÃO ENVIADO</h1>
+            <h1 ref={titulo} tabIndex={-1} className="titulo-estado espera-cor"><Icone nome="relogio" tamanho={30} />{!item || (item.estado === 'enviando' && !item.ultimoErro) ? 'Enviando seu pedido…' : 'Salvo no celular — AINDA NÃO ENVIADO'}</h1>
             <div className="alerta">
               {typeof navigator !== 'undefined' && !navigator.onLine
                 ? 'Sem internet agora. Vamos enviar sozinhos quando a conexão voltar.'
-                : 'Enviando… se a internet estiver fraca, pode demorar.'}{' '}
-              {item?.ultimoErro && <span>({item.ultimoErro})</span>}
+                : item?.ultimoErro
+                  ? <><b>{item.ultimoErro}</b> Seu pedido está salvo e vamos tentar de novo sozinhos.</>
+                  : 'Leva alguns segundos. Não feche esta tela.'}
             </div>
-            <button className="botao botao-largo" onClick={() => processarFila()}>Tentar enviar agora</button>
+            <button className="botao botao-largo" onClick={() => processarFila(idEnviado)}>Tentar enviar agora</button>
           </>
         )}
         <div className="info">Perigo de vida AGORA? Ligue <a href={`tel:${EMERGENCIA.bombeiros}`}><b>193</b></a> (Bombeiros) ou <a href={`tel:${EMERGENCIA.defesaCivil}`}><b>199</b></a> (Defesa Civil).</div>
@@ -271,7 +302,7 @@ export function AssistentePedido() {
           </button>
           {e.lat != null && e.precisao != null && (
             e.precisao > 100
-              ? <div className="alerta" role="status">Local ainda impreciso (erro de até {textoPrecisao(e.precisao)}). Aproxime o mapa e toque no ponto exato.</div>
+              ? <div className="alerta" role="status">Local ainda impreciso (erro de até {textoPrecisao(e.precisao)}). Toque de novo no mapa, no ponto exato, para preencher a rua.</div>
               : <p className="pequeno" role="status">Precisão: cerca de {textoPrecisao(e.precisao)}. Se o ponto estiver errado, toque no lugar certo.</p>
           )}
           {gps === 'falhou' && !erroForm && <div className="alerta">Não consegui a localização. Toque no mapa onde você está.</div>}
@@ -285,6 +316,7 @@ export function AssistentePedido() {
                 camadasIniciais={{ pedidos: false, abrigos: false, pontos: false, bloqueios: false }}
                 marcador={e.lat != null && e.lng != null ? [e.lng, e.lat] : null}
                 precisaoM={e.precisao}
+                onRua={(rua) => preencher('endereco', rua && (e.precisao ?? 0) <= 100 ? rua : '')}
                 onClicarMapa={([lng, lat], erroM) => {
                   if (!dentroDaRegiao(lat, lng)) return setErroForm('Esse ponto está fora da área atendida.');
                   buscaGps.current?.abort();
@@ -295,6 +327,7 @@ export function AssistentePedido() {
               />
             </div>
           )}
+          {(e.cidade || e.endereco) && e.lat != null && <p className="pequeno">Confira a cidade e a rua abaixo. Se estiver errado, é só corrigir.</p>}
           <label className="campo" htmlFor="cidade">Cidade</label>
           <input id="cidade" className="entrada" list="cidades-ms" value={e.cidade} onChange={(x) => muda('cidade', x.target.value)} autoComplete="address-level2" />
           <datalist id="cidades-ms">{CIDADES_MS.map((c) => <option key={c} value={c} />)}</datalist>

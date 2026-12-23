@@ -381,7 +381,7 @@ Os limites mudam. Os marcados como "não confirmado" eu não consegui conferir n
 | OpenFreeMap | Grátis | Sem limite declarado, sem SLA | Mapa sem fundo; tiles já vistos ficam no cache do celular | — |
 | Esri World Imagery | — | Termos de uso não confirmados para este caso; exige atribuição | Desligue a camada de satélite | Conta ArcGIS |
 | NASA GIBS (nuvens GOES) | Grátis | — | Camada some | — |
-| Nominatim (busca de bairro) | Grátis | **1 consulta por segundo** | Busca falha com aviso | — |
+| Nominatim (busca de bairro e cidade do ponto, arredondado a ~1 km) | Grátis | **1 consulta por segundo** | Busca falha com aviso | — |
 
 **Quando a cota acaba, o site degrada com aviso, nunca quebra calado:**
 - Realtime caiu: o painel mostra "◐ Modo econômico (atualiza a cada 30 s)".

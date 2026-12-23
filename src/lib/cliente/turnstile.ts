@@ -53,31 +53,53 @@ function caixaPersistente(): HTMLDivElement {
   return caixaFixa;
 }
 
-export async function obterTokenTurnstile(containerPedido?: HTMLElement | null, timeoutMs = 30000): Promise<string> {
+const SEM_TOQUE_MS = 12000; // verificação invisível: normalmente 1 a 3 s
+const COM_TOQUE_MS = 60000; // apareceu a caixinha: dá tempo de a pessoa tocar
+
+async function gerarToken(): Promise<string> {
   const api = await carregarTurnstile();
-  // Recebe a caixa só se ela ainda está na página no momento de desenhar.
-  const container = containerPedido?.isConnected ? containerPedido : caixaPersistente();
-  const chave = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!;
   return new Promise<string>((ok, falha) => {
     let id = '';
-    const fim = setTimeout(() => {
-      try { api.remove(id); } catch {}
-      falha(new Error('tempo'));
-    }, timeoutMs);
-    id = api.render(container, {
-      sitekey: chave,
+    const acabar = (f: () => void) => {
+      clearTimeout(fim);
+      setTimeout(() => { try { api.remove(id); } catch {} }, 0);
+      f();
+    };
+    let fim = setTimeout(() => acabar(() => falha(new Error('tempo'))), SEM_TOQUE_MS);
+    id = api.render(caixaPersistente(), {
+      sitekey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!,
       language: 'pt-br',
       appearance: 'interaction-only', // só aparece se precisar que a pessoa toque
-      callback: (t: string) => {
+      'before-interactive-callback': () => {
         clearTimeout(fim);
-        setTimeout(() => { try { api.remove(id); } catch {} }, 0);
-        ok(t);
+        fim = setTimeout(() => acabar(() => falha(new Error('tempo'))), COM_TOQUE_MS);
       },
-      'error-callback': () => {
-        clearTimeout(fim);
-        try { api.remove(id); } catch {}
-        falha(new Error('turnstile'));
-      },
+      callback: (t: string) => acabar(() => ok(t)),
+      'error-callback': () => acabar(() => falha(new Error('turnstile'))),
     });
   });
+}
+
+const VALE_MS = 240000; // o token vale 5 min; folga de 1
+let pronto: { token: Promise<string>; em: number } | null = null;
+
+/** Adianta a verificação (tela "Conferir e enviar"): no toque em Enviar o token já existe. */
+export function prepararTokenTurnstile() {
+  if (pronto && Date.now() - pronto.em < VALE_MS) return;
+  const este = { token: gerarToken(), em: Date.now() };
+  pronto = este;
+  este.token.catch(() => {
+    if (pronto === este) pronto = null;
+  });
+}
+
+/** Token de uso ÚNICO: usa o adiantado, se ainda vale; senão gera na hora (com 1 nova tentativa). */
+export async function obterTokenTurnstile(): Promise<string> {
+  const adiantado = pronto && Date.now() - pronto.em < VALE_MS ? pronto.token : null;
+  pronto = null;
+  try {
+    return await (adiantado ?? gerarToken());
+  } catch {
+    return gerarToken();
+  }
 }
