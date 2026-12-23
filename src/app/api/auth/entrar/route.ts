@@ -3,7 +3,8 @@
 // Contra enumeração: a resposta é a MESMA exista ou não o e-mail.
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
-import { supabaseUsuario } from '@/lib/server/supabase';
+import { supabaseAdmin, supabaseUsuario } from '@/lib/server/supabase';
+import { conferirTurnstile } from '@/lib/server/turnstile';
 import { dentroDoLimite, erro, ipDoCliente, logErro, origemValida } from '@/lib/server/http';
 
 export const runtime = 'nodejs';
@@ -32,27 +33,21 @@ export async function POST(req: NextRequest) {
   if (!(await dentroDoLimite('login-ip', 'ip', ipDoCliente(req), 10, 900))) return erro(429, 'Muitas tentativas. Espere 15 minutos.');
 
   const sb = await supabaseUsuario();
-  // Endereço de volta do e-mail. Em produção, um NEXT_PUBLIC_SITE_URL de localhost é ignorado
-  // (link de confirmação apontando para localhost). O Supabase ainda confere a lista de URLs permitidas.
-  const configurado = process.env.NEXT_PUBLIC_SITE_URL;
-  const ehLocal = !!configurado && /localhost|127\.0\.0\.1/.test(configurado);
-  const site = configurado && !(ehLocal && process.env.NODE_ENV === 'production') ? configurado : new URL(req.url).origin;
   const d = v.data;
 
   if (d.modo === 'cadastro') {
-    const { data, error } = await sb.auth.signUp({
-      email: d.email,
-      password: d.senha,
-      options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar` },
-    });
+    // Cadastro pelo SERVIDOR, sem depender do e-mail do Supabase (limite baixo e só para a equipe).
+    // Ordem importa: 1) anti-robô conferido por nós, 2) limite por IP, 3) só então cria.
+    // A conta nasce como voluntário NÃO verificado (gatilho no banco): não vê dado de vítima
+    // até um moderador conferir a pessoa. O login acontece em seguida, com outro token anti-robô.
+    if (!(await conferirTurnstile(d.turnstile, ipDoCliente(req)))) return erro(400, ERROS_CADASTRO.captcha_failed);
+    if (!(await dentroDoLimite('cadastro-ip', 'ip', ipDoCliente(req), 5, 3600))) return erro(429, 'Muitos cadastros desta internet. Tente de novo em 1 hora.');
+    const { error } = await supabaseAdmin().auth.admin.createUser({ email: d.email, password: d.senha, email_confirm: true });
     if (error) {
       logErro('cadastro', error);
-      return erro(error.status === 429 ? 429 : 400, ERROS_CADASTRO[error.code ?? ''] ?? 'Não foi possível criar a conta agora (ref. no log). Tente de novo.');
+      return erro(error.status === 429 ? 429 : 400, ERROS_CADASTRO[error.code ?? ''] ?? 'Não foi possível criar a conta agora. Tente de novo.');
     }
-    // Com "Confirm email" desligado no Supabase, a conta já nasce com sessão (cookie httpOnly gravado acima).
-    // Continua sem acesso a dados de vítimas até um moderador verificar o voluntário.
-    if (!error && data.session) return NextResponse.json({ ok: true, entrou: true });
-    return NextResponse.json({ ok: true, mensagem: 'Se o cadastro for possível, você receberá um e-mail para confirmar.' });
+    return NextResponse.json({ ok: true, criado: true });
   }
 
   const { error } = await sb.auth.signInWithPassword({ email: d.email, password: d.senha, options: { captchaToken: d.turnstile } });

@@ -25,11 +25,29 @@ export function Entrar() {
       setOcupado(false);
       return setMsg('Não foi possível fazer a verificação anti-robô. Confira a internet.');
     }
-    const r = await postar<{ mensagem?: string; entrou?: boolean }>('/api/auth/entrar', { modo, email, senha, turnstile });
+    let r = await postar<{ mensagem?: string; criado?: boolean }>('/api/auth/entrar', { modo, email, senha, turnstile });
+    if (r.ok && r.criado) {
+      // Conta criada: entra direto, com um token anti-robô novo (cada token só vale uma vez).
+      try {
+        turnstile = await obterTokenTurnstile(caixa.current!);
+      } catch {
+        setOcupado(false);
+        setModo('senha');
+        return setMsg('Conta criada! Agora toque em Entrar.');
+      }
+      r = await postar('/api/auth/entrar', { modo: 'senha', email, senha, turnstile });
+      setOcupado(false);
+      if (!r.ok) {
+        setModo('senha');
+        return setMsg('Conta criada! Agora toque em Entrar.');
+      }
+      router.replace('/perfil');
+      return router.refresh();
+    }
     setOcupado(false);
     if (!r.ok) return setMsg(r.erro);
-    if (modo === 'senha' || r.entrou) {
-      router.replace(modo === 'senha' ? '/ajudar' : '/perfil');
+    if (modo === 'senha') {
+      router.replace('/ajudar');
       return router.refresh();
     }
     setMsg(r.mensagem ?? 'Confira seu e-mail.');
