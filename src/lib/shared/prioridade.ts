@@ -64,8 +64,8 @@ export function raioMarcador(p: PedidoMapa, agora = Date.now()): number {
   return Math.round(Math.min(34, 8 + nivelAlerta(p, agora) * 4 + Math.min(min / 30, 8) + Math.min(p.pessoas, 10) * 0.6));
 }
 
-export const COR_NIVEL = { 1: '#f5c400', 2: '#ff7a00', 3: '#e00000' } as const;
-export const COR_STATUS = { em_atendimento: '#1e6bff', aguardando_confirmacao: '#8a3ffc' } as const;
+export const COR_NIVEL = { 1: '#f5a300', 2: '#f76707', 3: '#e03131' } as const;
+export const COR_STATUS = { em_atendimento: '#0089b3', aguardando_confirmacao: '#7048e8' } as const;
 
 export function corMarcador(p: PedidoMapa, agora = Date.now()): string {
   if (p.status === 'em_atendimento') return COR_STATUS.em_atendimento;

@@ -14,7 +14,7 @@ export function ListaAbrigos() {
 
   return (
     <div>
-      <div style={{ height: '38dvh' }}>
+      <div className="mapa-faixa">
         <MapaDinamico abrigos={abrigos} pontos={pontos} bloqueios={d.bloqueios} camadasIniciais={{ pedidos: false }} />
       </div>
       <div className="pagina">

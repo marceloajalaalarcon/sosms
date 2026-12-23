@@ -6,6 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import * as maplibregl from 'maplibre-gl';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { REGIAO, TIPOS_AJUDA, STATUS_PEDIDO } from '@/lib/shared/config';
+import { Icone, type NomeIcone } from '../Icone';
 import { corMarcador, minutosEsperando, nivelAlerta, raioMarcador, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
 
 export type Abrigo = { id: string; nome: string; cidade: string; endereco: string; lat: number; lng: number; capacidade?: number | null; ocupacao?: number | null; aceita: string[]; contato_publico?: string | null; atualizado_em: string };
@@ -95,7 +96,6 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
   const [dataSatelite, setDataSatelite] = useState<string | null>(null);
   const [goes, setGoes] = useState(horaGoes());
   const [carregado, setCarregado] = useState(false);
-  const [painelAberto, setPainelAberto] = useState(false);
 
   useImperativeHandle(ref, () => ({
     voarPara: (lng, lat, zoom = 14) => mapa.current?.flyTo({ center: [lng, lat], zoom, speed: 1.6 }),
@@ -147,15 +147,15 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
 
       // Abrigos, pontos de doação e bloqueios
       m.addSource('abrigos', { type: 'geojson', data: pontosGeo([]) });
-      m.addLayer({ id: 'abrigos', type: 'circle', source: 'abrigos', paint: { 'circle-radius': 9, 'circle-color': '#00a651', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+      m.addLayer({ id: 'abrigos', type: 'circle', source: 'abrigos', paint: { 'circle-radius': 9, 'circle-color': '#1f9d63', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
       m.addSource('pontos', { type: 'geojson', data: pontosGeo([]) });
-      m.addLayer({ id: 'pontos', type: 'circle', source: 'pontos', paint: { 'circle-radius': 8, 'circle-color': '#7b2cbf', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+      m.addLayer({ id: 'pontos', type: 'circle', source: 'pontos', paint: { 'circle-radius': 8, 'circle-color': '#7048e8', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
       m.addSource('bloqueios', { type: 'geojson', data: pontosGeo([]) });
-      m.addLayer({ id: 'bloqueios', type: 'circle', source: 'bloqueios', paint: { 'circle-radius': 9, 'circle-color': '#111', 'circle-stroke-color': '#ffd400', 'circle-stroke-width': 4 } });
+      m.addLayer({ id: 'bloqueios', type: 'circle', source: 'bloqueios', paint: { 'circle-radius': 9, 'circle-color': '#0b2233', 'circle-stroke-color': '#f5a300', 'circle-stroke-width': 4 } });
 
       // Rota
       m.addSource('rota', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      m.addLayer({ id: 'rota', type: 'line', source: 'rota', paint: { 'line-color': '#1e6bff', 'line-width': 6, 'line-opacity': 0.85 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      m.addLayer({ id: 'rota', type: 'line', source: 'rota', paint: { 'line-color': '#0089b3', 'line-width': 6, 'line-opacity': 0.85 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
 
       // Pedidos com cluster. O círculo do grupo assume a cor do PIOR pedido dentro dele.
       m.addSource('pedidos', {
@@ -169,7 +169,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       m.addLayer({
         id: 'ped-grupo', type: 'circle', source: 'pedidos', filter: ['has', 'point_count'],
         paint: {
-          'circle-color': ['match', ['get', 'nivelMax'], 3, '#e00000', 2, '#ff7a00', 1, '#f5c400', '#1e6bff'],
+          'circle-color': ['match', ['get', 'nivelMax'], 3, '#e03131', 2, '#f76707', 1, '#f5a300', '#0089b3'],
           'circle-radius': ['step', ['get', 'point_count'], 18, 10, 24, 50, 32],
           'circle-stroke-color': '#fff', 'circle-stroke-width': 3,
         },
@@ -177,7 +177,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       m.addLayer({
         id: 'ped-grupo-num', type: 'symbol', source: 'pedidos', filter: ['has', 'point_count'],
         layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTE_TEXTO, 'text-size': 16, 'text-allow-overlap': true },
-        paint: { 'text-color': '#fff', 'text-halo-color': '#000', 'text-halo-width': 1 },
+        paint: { 'text-color': '#fff', 'text-halo-color': '#072a42', 'text-halo-width': 1 },
       });
       m.addLayer({
         id: 'ped-halo', type: 'circle', source: 'pedidos', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'pulso'], 1]],
@@ -189,12 +189,12 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       });
       m.addLayer({
         id: 'ped-selecionado', type: 'circle', source: 'pedidos', filter: ['==', ['get', 'id'], ''],
-        paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': ['+', ['get', 'raio'], 6], 'circle-stroke-color': '#000', 'circle-stroke-width': 4 },
+        paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': ['+', ['get', 'raio'], 6], 'circle-stroke-color': '#00a9ce', 'circle-stroke-width': 4 },
       });
 
       // Ponto escolhido pela vítima / destino do voluntário
       m.addSource('marcador', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      m.addLayer({ id: 'marcador', type: 'circle', source: 'marcador', paint: { 'circle-radius': 12, 'circle-color': '#e00000', 'circle-stroke-color': '#fff', 'circle-stroke-width': 4 } });
+      m.addLayer({ id: 'marcador', type: 'circle', source: 'marcador', paint: { 'circle-radius': 12, 'circle-color': '#e03131', 'circle-stroke-color': '#fff', 'circle-stroke-width': 4 } });
 
       // ---------- cliques ----------
       m.on('click', 'ped-grupo', async (e) => {
@@ -375,26 +375,27 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     return () => cancelAnimationFrame(quadro);
   }, [carregado]);
 
-  const alternar = (k: keyof Camadas) => setCamadas((c) => ({ ...c, [k]: !c[k] }));
-  const ROTULOS: Record<keyof Camadas, string> = { pedidos: 'Pedidos', abrigos: 'Abrigos', pontos: 'Doações', bloqueios: 'Bloqueios', satelite: 'Satélite', nuvens: 'Nuvens' };
+  const alternar = (k: keyof Camadas) =>
+    setCamadas((c) => (k === 'abrigos' ? { ...c, abrigos: !c.abrigos, pontos: !c.abrigos } : { ...c, [k]: !c[k] }));
+  const BOTOES: { k: keyof Camadas; rotulo: string; icone: NomeIcone }[] = [
+    { k: 'pedidos', rotulo: 'Pedidos', icone: 'pino' },
+    { k: 'abrigos', rotulo: 'Abrigos', icone: 'casa' },
+    { k: 'bloqueios', rotulo: 'Estradas', icone: 'estrada' },
+    { k: 'satelite', rotulo: 'Satélite', icone: 'satelite' },
+    { k: 'nuvens', rotulo: 'Nuvens', icone: 'nuvem' },
+  ];
 
   return (
     <div className={`mapa-caixa ${props.className ?? ''}`}>
       <div ref={caixa} className="mapa" role="region" aria-label="Mapa" />
       {props.mostrarControleCamadas !== false && (
-        <div className="camadas">
-          <button type="button" className="camadas-botao" aria-expanded={painelAberto} onClick={() => setPainelAberto((v) => !v)}>
-            🗺️ Camadas
-          </button>
-          {painelAberto && (
-            <div className="camadas-lista" role="group" aria-label="Camadas do mapa">
-              {(Object.keys(ROTULOS) as (keyof Camadas)[]).map((k) => (
-                <label key={k} className="camada-item">
-                  <input type="checkbox" checked={camadas[k]} onChange={() => alternar(k)} /> {ROTULOS[k]}
-                </label>
-              ))}
-            </div>
-          )}
+        <div className="camadas" role="group" aria-label="Camadas do mapa">
+          {BOTOES.map((b) => (
+            <button key={b.k} type="button" className="camada" aria-pressed={camadas[b.k]} onClick={() => alternar(b.k)}>
+              <Icone nome={b.icone} tamanho={20} traco={2.1} />
+              {b.rotulo}
+            </button>
+          ))}
         </div>
       )}
       {camadas.satelite && (

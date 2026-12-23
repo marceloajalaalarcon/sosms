@@ -11,7 +11,7 @@ const ESCONDER_POR_MS = 60 * 60 * 1000;
 
 export function FaixaNoticias() {
   const caminho = usePathname();
-  const oculta = caminho.startsWith('/pedir') || caminho.startsWith('/ajudar') || caminho.startsWith('/moderacao') || caminho.startsWith('/noticias');
+  const oculta = caminho === '/' || caminho.startsWith('/pedir') || caminho.startsWith('/ajudar') || caminho.startsWith('/moderacao') || caminho.startsWith('/noticias');
   const { noticias, ultimaAtualizacao, falhou } = useNoticias(!oculta);
   const [indice, setIndice] = useState(0);
   const [fechada, setFechada] = useState(true);
@@ -34,6 +34,7 @@ export function FaixaNoticias() {
 
   return (
     <div className="faixa" role="region" aria-label="Avisos oficiais" aria-live={parada ? 'off' : 'polite'}>
+      <span className="ponto-vivo" aria-hidden="true" />
       <Link href="/noticias" className="faixa-texto">
         {n ? (
           <>

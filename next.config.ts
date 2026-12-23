@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
       { key: 'X-Frame-Options', value: 'DENY' },
       { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
       // GPS e câmera só nesta origem, e mesmo assim o navegador pergunta ao usuário.
-      { key: 'Permissions-Policy', value: 'geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), interest-cohort=()' },
+      { key: 'Permissions-Policy', value: 'geolocation=(self), camera=(self), microphone=(), payment=(), usb=()' },
     ];
     return [
       { source: '/(.*)', headers: base },

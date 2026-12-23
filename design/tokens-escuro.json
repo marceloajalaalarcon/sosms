@@ -1,0 +1,187 @@
+{
+ "_about": "Tokens do SOS Enchente MS, medidos de PLANNING/exemple.html (tema escuro). Tema escuro em tokens-escuro.json. Conferir com: python contrast.py tokens.json",
+ "color": {
+  "bg": "#07141f",
+  "panel": "#0d2233",
+  "panel2": "#102b40",
+  "line": "#1d3d54",
+  "border-input": "#5f7f96",
+  "text": "#eef7fb",
+  "text-muted": "#a7bfce",
+  "navy": "#072a42",
+  "teal": "#008f8c",
+  "teal-ink": "#5fd3cf",
+  "cyan": "#00a9ce",
+  "red": "#e03131",
+  "red-ink": "#ff9c9c",
+  "orange": "#f76707",
+  "orange-ink": "#ffb37a",
+  "amber": "#f5a300",
+  "amber-ink": "#ffd97a",
+  "green": "#1f9d63",
+  "green-ink": "#7fe0ae",
+  "on-accent": "#ffffff",
+  "chip-red": "#3d1518",
+  "chip-orange": "#3a220c",
+  "chip-amber": "#382d08",
+  "chip-green": "#0d2f20",
+  "chip-teal": "#0d2f33",
+  "btn-teal": "#007a77",
+  "btn-red": "#c22525",
+  "btn-orange": "#c24e02",
+  "btn-green": "#147a49"
+ },
+ "pairs": [
+  [
+   "text",
+   "bg"
+  ],
+  [
+   "text",
+   "panel"
+  ],
+  [
+   "text",
+   "panel2"
+  ],
+  [
+   "text-muted",
+   "panel"
+  ],
+  [
+   "text-muted",
+   "panel2"
+  ],
+  [
+   "on-accent",
+   "navy"
+  ],
+  [
+   "red-ink",
+   "chip-red"
+  ],
+  [
+   "orange-ink",
+   "chip-orange"
+  ],
+  [
+   "amber-ink",
+   "chip-amber"
+  ],
+  [
+   "green-ink",
+   "chip-green"
+  ],
+  [
+   "teal-ink",
+   "chip-teal"
+  ],
+  [
+   "teal-ink",
+   "panel"
+  ],
+  [
+   "red-ink",
+   "panel"
+  ],
+  [
+   "green-ink",
+   "panel"
+  ],
+  [
+   "border-input",
+   "panel2",
+   "ui"
+  ],
+  [
+   "cyan",
+   "panel",
+   "ui"
+  ],
+  [
+   "red",
+   "panel",
+   "ui"
+  ],
+  [
+   "orange",
+   "panel",
+   "ui"
+  ],
+  [
+   "on-accent",
+   "btn-teal"
+  ],
+  [
+   "on-accent",
+   "btn-red"
+  ],
+  [
+   "on-accent",
+   "btn-orange"
+  ],
+  [
+   "on-accent",
+   "btn-green"
+  ]
+ ],
+ "font": {
+  "sans": "Manrope, system-ui, sans-serif",
+  "display": "Sora, Manrope, sans-serif"
+ },
+ "type": {
+  "xs": {
+   "size": 11,
+   "line": 14,
+   "weight": 800
+  },
+  "sm": {
+   "size": 13,
+   "line": 19,
+   "weight": 600
+  },
+  "base": {
+   "size": 15,
+   "line": 22,
+   "weight": 700
+  },
+  "lg": {
+   "size": 17,
+   "line": 22,
+   "weight": 800
+  },
+  "xl": {
+   "size": 22,
+   "line": 28,
+   "weight": 800
+  }
+ },
+ "space": [
+  0,
+  4,
+  8,
+  12,
+  16,
+  20,
+  24,
+  32
+ ],
+ "radius": {
+  "sm": 12,
+  "md": 16,
+  "lg": 20,
+  "sheet": 26,
+  "pill": 999
+ },
+ "shadow": {
+  "card": "0 10px 26px rgba(0,169,206,.20)",
+  "float": "0 8px 22px rgba(7,42,66,.16)",
+  "pop": "0 18px 50px rgba(7,42,66,.22)"
+ },
+ "motion": {
+  "fast": "200ms",
+  "base": "250ms",
+  "fade": "350ms"
+ },
+ "_amber": "Âmbar só decora (faixa do cartão, marcador com borda branca). O nível sempre aparece escrito; cor nunca é a única informação (WCAG 1.4.1)."
+}

@@ -7,8 +7,12 @@ import { useRouter } from 'next/navigation';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { chamar, postar } from '@/lib/cliente/api';
 import { clienteRealtime } from '@/lib/cliente/realtime';
-import { LISTA_TIPOS, STATUS_PEDIDO, TIPOS_AJUDA } from '@/lib/shared/config';
-import { corMarcador, minutosEsperando, nivelAlerta, pontuacao, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
+import { STATUS_PEDIDO, TIPOS_AJUDA } from '@/lib/shared/config';
+import { minutosEsperando, nivelAlerta, pontuacao, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
+import { CartaoPedido, classeNivel, seloPedido } from './CartaoPedido';
+import { PilulaNoticias } from './PilulaNoticias';
+import { FILTROS, Legenda } from './MapaPublico';
+import { Icone, Marca } from './Icone';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import type { MapaRef } from './mapa/Mapa';
 import { useDadosPublicos } from './useDadosPublicos';
@@ -32,9 +36,9 @@ export function PainelVoluntario() {
   const [msg, setMsg] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [agora, setAgora] = useState(Date.now());
-  const [f, setF] = useState({ cidade: '', tipo: '', urgencia: '', espera: '', status: 'aberto', texto: '' });
+  const [f, setF] = useState({ cidade: '', tipo: 'todos', urgencia: '', espera: '', status: 'aberto', texto: '' });
   const camadas = useDadosPublicos(false);
-  const { noticias, setNoticias } = useNoticias(true, 5 * 60000);
+  const { noticias, setNoticias, ultimaAtualizacao, falhou } = useNoticias(true, 5 * 60000);
 
   // ---------- carga inicial / recarga ----------
   const carregarFila = useCallback(async () => {
@@ -150,7 +154,7 @@ export function PainelVoluntario() {
     return [...pedidos.values()]
       .filter((p) => (f.status ? p.status === f.status : true))
       .filter((p) => (f.cidade ? p.cidade === f.cidade : true))
-      .filter((p) => (f.tipo ? p.tipo === f.tipo : true))
+      .filter((p) => { const t = FILTROS.find((x) => x.id === f.tipo)?.tipos; return !t || t.includes(p.tipo); })
       .filter((p) => (f.urgencia === 'alta' ? p.urgencia === 'alta' || p.tipo === 'resgate' : true))
       .filter((p) => (f.espera ? minutosEsperando(p, agora) >= Number(f.espera) : true))
       .filter((p) => (t ? p.cidade.toLowerCase().includes(t) : true))
@@ -230,116 +234,144 @@ export function PainelVoluntario() {
     setMsg(r.ok ? 'Denúncia registrada. A moderação vai olhar.' : r.erro);
   };
 
+  const contagem = useMemo(() => {
+    const v = [...pedidos.values()];
+    return { aberto: v.filter((p) => p.status === 'aberto').length, indo: v.filter((p) => p.status !== 'aberto').length };
+  }, [pedidos]);
+
   return (
-    <div className="painel">
-      <div className="painel-filtros" role="search">
-        <span className={`status-conexao ${conexao === 'vivo' ? 'vivo' : 'economico'}`}>
-          {conexao === 'vivo' ? '● AO VIVO' : conexao === 'economico' ? '◐ Modo econômico (atualiza a cada 30 s)' : '○ Conectando…'}
-        </span>
-        <select aria-label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-          <option value="aberto">Esperando ajuda</option>
-          <option value="em_atendimento">Alguém indo</option>
-          <option value="aguardando_confirmacao">Falta confirmar</option>
-          <option value="">Todos ativos</option>
-        </select>
-        <select aria-label="Cidade" value={f.cidade} onChange={(e) => setF({ ...f, cidade: e.target.value })}>
-          <option value="">Todas as cidades</option>
-          {cidades.map((c) => <option key={c}>{c}</option>)}
-        </select>
-        <select aria-label="Tipo de ajuda" value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>
-          <option value="">Todo tipo</option>
-          {LISTA_TIPOS.map((t) => <option key={t} value={t}>{TIPOS_AJUDA[t].rotulo}</option>)}
-        </select>
-        <select aria-label="Urgência" value={f.urgencia} onChange={(e) => setF({ ...f, urgencia: e.target.value })}>
-          <option value="">Qualquer urgência</option>
-          <option value="alta">Só urgentes</option>
-        </select>
-        <select aria-label="Tempo esperando" value={f.espera} onChange={(e) => setF({ ...f, espera: e.target.value })}>
-          <option value="">Qualquer espera</option>
-          <option value="60">+1 h esperando</option>
-          <option value="180">+3 h esperando</option>
-        </select>
-        <input ref={busca} aria-label="Buscar cidade ou bairro" placeholder="Cidade ou bairro (/)" value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && buscarLugar()} />
-        <span className="atalhos"><kbd>j</kbd>/<kbd>k</kbd> navegar · <kbd>/</kbd> buscar · <kbd>Esc</kbd> fechar · <kbd>r</kbd> recarregar</span>
-      </div>
+    <section className="app" aria-label="Painel de quem ajuda">
+      <aside className="app-painel" aria-label="Fila de prioridade">
+        <div className="app-rolagem">
+          <Marca />
+          <nav className="app-links" aria-label="Outras páginas">
+            <Link href="/">Mapa público</Link>
+            <Link href="/abrigos">Abrigos</Link>
+            <Link href="/perfil">Meu perfil</Link>
+            {sessao && ['moderador', 'admin'].includes(sessao.perfil.papel) && <Link href="/moderacao">Moderação</Link>}
+          </nav>
 
-      <div className="painel-corpo">
-        <MapaDinamico ref={mapa} pedidos={[...pedidos.values()]} abrigos={camadas.abrigos} pontos={camadas.pontos} bloqueios={camadas.bloqueios} selecionado={sel} onSelecionar={selecionar} />
+          <div className="modo" role="group" aria-label="Modo de uso">
+            <Link href="/pedir" className="modo-sos"><Icone nome="alerta" tamanho={17} traco={2.4} /> Preciso de ajuda</Link>
+            <span aria-current="page"><Icone nome="coracao" tamanho={17} traco={2.4} /> Quero ajudar</span>
+          </div>
 
-        <div className="painel-lista" aria-label="Fila de prioridade">
+          <div className="linha" style={{ marginBottom: 10 }}>
+            <span className={`status-conexao ${conexao === 'vivo' ? 'vivo' : 'economico'}`} role="status">
+              <span className={`ponto-vivo ${conexao === 'vivo' ? '' : 'parado'}`} aria-hidden="true" />
+              {conexao === 'vivo' ? 'AO VIVO' : conexao === 'economico' ? 'Modo econômico · atualiza a cada 30 s' : 'Conectando…'}
+            </span>
+            {sessao && <span className="pequeno">Olá, {sessao.perfil.nome || 'voluntário'}</span>}
+          </div>
+
+          <label className="busca" role="search">
+            <Icone nome="busca" tamanho={19} traco={2.4} />
+            <span className="sr">Buscar cidade ou bairro</span>
+            <input ref={busca} type="search" placeholder="Cidade ou bairro (Enter busca no mapa)" maxLength={80} value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && buscarLugar()} />
+          </label>
+
+          <div className="numeros" aria-label="Resumo">
+            <div className="numero quente"><b>{contagem.aberto}</b><span>esperando ajuda</span></div>
+            <div className="numero bom"><b>{contagem.indo}</b><span>com alguém indo</span></div>
+            <div className="numero"><b>{camadas.bloqueios.length}</b><span>trechos bloqueados</span></div>
+          </div>
+
           {sessao && !sessao.perfil.verificado && (
-            <div className="alerta" style={{ margin: 8 }}>
-              Seu cadastro ainda <b>não foi verificado</b>. Você vê a fila, mas só pode aceitar depois que um moderador conferir seu telefone. <Link href="/perfil">Completar perfil</Link>
-            </div>
+            <div className="alerta">Seu cadastro ainda <b>não foi verificado</b>. Você vê a fila, mas só aceita depois que um moderador conferir seu telefone. <Link href="/perfil">Completar perfil</Link></div>
           )}
           {meus.length > 0 && (
-            <div className="ok" style={{ margin: 8 }}>
-              <b>Meus atendimentos:</b>{' '}
-              {meus.map((m) => (
-                <Link key={m.pedido_id} href={`/ajudar/pedido/${m.pedido_id}`} className="botao botao-verde" style={{ margin: 4 }}>Abrir atendimento</Link>
-              ))}
+            <div className="ok">
+              <b>Meus atendimentos</b>
+              <div className="linha" style={{ marginTop: 8 }}>
+                {meus.map((m, i) => (
+                  <Link key={m.pedido_id} href={`/ajudar/pedido/${m.pedido_id}`} className="botao botao-verde">Abrir atendimento {meus.length > 1 ? i + 1 : ''}</Link>
+                ))}
+              </div>
             </div>
           )}
-          <p className="pequeno" style={{ padding: '0 8px' }}>{lista.length} pedido(s) · ordem por risco, não por chegada · <Link href="/perfil">Perfil</Link></p>
-          {lista.map((p) => {
-            const min = minutosEsperando(p, agora);
-            return (
-              <button key={p.id} type="button" className={`item-pedido ${p.id === sel ? 'sel' : ''}`} onClick={() => selecionar(p.id)} aria-pressed={p.id === sel}>
-                <span className="cor" style={{ background: corMarcador(p, agora) }} aria-hidden="true" />
-                <span>
-                  <b>{TIPOS_AJUDA[p.tipo].emoji} {TIPOS_AJUDA[p.tipo].rotulo}</b> · {p.pessoas} pess. · {p.cidade}
-                  <br />
-                  <span className="pequeno">
-                    {p.tem_vulneravel && '👶👴 vulnerável · '}
-                    {p.urgencia === 'alta' && 'URGENTE · '}
-                    {p.denunciado && '⚠️ denunciado · '}
-                    {STATUS_PEDIDO[p.status]}
-                  </span>
-                </span>
-                <span className="pequeno"><b>{textoEspera(min)}</b></span>
-              </button>
-            );
-          })}
-        </div>
 
-        <aside className="painel-noticias" aria-label="Avisos oficiais">
-          <h2 style={{ fontSize: '1rem' }}>Avisos oficiais</h2>
-          {noticias.length === 0 && <p>Nenhum aviso oficial no momento.</p>}
-          {noticias.map((n) => (
-            <p key={n.id}>
-              <b>{horaCurta(n.publicada_em)}</b> · {n.cidade} · <b>{n.fonte_nome}</b>: {n.titulo}{' '}
-              <a href={n.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a>
+          <div className="secao">
+            <h2>Fila por risco</h2>
+            <span>{lista.length} {lista.length === 1 ? 'pedido' : 'pedidos'}</span>
+          </div>
+
+          <div className="chips" role="group" aria-label="Filtrar por tipo">
+            {FILTROS.map((x) => (
+              <button key={x.id} type="button" className="chip" aria-pressed={f.tipo === x.id} onClick={() => setF({ ...f, tipo: x.id })}>{x.rotulo}</button>
+            ))}
+          </div>
+          <div className="filtros-extra">
+            <select aria-label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+              <option value="aberto">Esperando ajuda</option>
+              <option value="em_atendimento">Alguém indo</option>
+              <option value="aguardando_confirmacao">Falta confirmar</option>
+              <option value="">Todos ativos</option>
+            </select>
+            <select aria-label="Cidade" value={f.cidade} onChange={(e) => setF({ ...f, cidade: e.target.value })}>
+              <option value="">Todas as cidades</option>
+              {cidades.map((c) => <option key={c}>{c}</option>)}
+            </select>
+            <select aria-label="Urgência" value={f.urgencia} onChange={(e) => setF({ ...f, urgencia: e.target.value })}>
+              <option value="">Qualquer urgência</option>
+              <option value="alta">Só urgentes</option>
+            </select>
+            <select aria-label="Tempo esperando" value={f.espera} onChange={(e) => setF({ ...f, espera: e.target.value })}>
+              <option value="">Qualquer espera</option>
+              <option value="60">+1 h esperando</option>
+              <option value="180">+3 h esperando</option>
+            </select>
+          </div>
+
+          <div className="lista">
+            {lista.map((p, i) => (
+              <CartaoPedido key={p.id} p={p} posicao={i + 1} agora={agora} selecionado={p.id === sel} onClick={() => selecionar(p.id)} />
+            ))}
+          </div>
+          {lista.length === 0 && <div className="vazio">Nenhum pedido com esses filtros.</div>}
+          <p className="atalhos"><kbd>j</kbd>/<kbd>k</kbd> navegar · <kbd>/</kbd> buscar · <kbd>Esc</kbd> fechar · <kbd>r</kbd> recarregar</p>
+
+          <section className="avisos-painel" aria-label="Avisos oficiais">
+            <div className="secao"><h2>Avisos oficiais</h2><span>{noticias.length}</span></div>
+            {noticias.length === 0 && <p>Nenhum aviso oficial no momento.</p>}
+            {noticias.map((n) => (
+              <p key={n.id}>
+                <b>{horaCurta(n.publicada_em)}</b> · {n.cidade} · <b>{n.fonte_nome}</b>: {n.titulo}{' '}
+                <a href={n.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a>
+              </p>
+            ))}
+          </section>
+        </div>
+      </aside>
+
+      <div className="app-mapa">
+        <MapaDinamico ref={mapa} pedidos={[...pedidos.values()]} abrigos={camadas.abrigos} pontos={camadas.pontos} bloqueios={camadas.bloqueios} selecionado={sel} onSelecionar={selecionar} />
+        <PilulaNoticias noticias={noticias} ultimaAtualizacao={ultimaAtualizacao} falhou={falhou} />
+        <Legenda />
+
+        {selecionado && (
+          <div className={`detalhe ${classeNivel(selecionado, agora)}`} role="dialog" aria-label="Detalhe do pedido">
+            <button type="button" className="detalhe-fechar" aria-label="Fechar detalhe" onClick={() => setSel(null)}><Icone nome="x" tamanho={18} /></button>
+            <span className="selo">{seloPedido(selecionado, agora)} · {selecionado.status === 'aberto' ? `esperando há ${textoEspera(minutosEsperando(selecionado, agora))}` : STATUS_PEDIDO[selecionado.status]}</span>
+            <h3><span aria-hidden="true">{TIPOS_AJUDA[selecionado.tipo].emoji}</span> {TIPOS_AJUDA[selecionado.tipo].rotulo}</h3>
+            <p>
+              <b>{selecionado.pessoas}</b> {selecionado.pessoas === 1 ? 'pessoa' : 'pessoas'} · {selecionado.cidade} · nível {['', 'atenção', 'alto', 'URGENTE'][nivelAlerta(selecionado, agora)]}
+              {selecionado.tem_vulneravel && ' · tem criança, idoso ou doente'}
+              {selecionado.urgencia === 'alta' && ' · PERIGO AGORA'}
             </p>
-          ))}
-        </aside>
+            {selecionado.denunciado && <div className="alerta">Pedido denunciado, aguardando moderação. Cuidado redobrado.</div>}
+            <p>Ponto deslocado 200–500 m. Endereço e telefone só depois de aceitar, e fica registrado que você viu.</p>
+            {msg && <div className="info" role="status">{msg}</div>}
+            <div className="acoes">
+              {selecionado.status === 'aberto' ? (
+                <button type="button" className="botao botao-verde" disabled={ocupado || !sessao?.perfil.verificado} onClick={() => aceitar(selecionado.id)}>Vou ajudar</button>
+              ) : (
+                <span className="pequeno">{STATUS_PEDIDO[selecionado.status]}</span>
+              )}
+              <button type="button" className="botao" onClick={() => denunciar(selecionado.id)}>Parece falso</button>
+            </div>
+          </div>
+        )}
       </div>
-
-      {selecionado && (
-        <div className="detalhe" role="dialog" aria-label="Detalhe do pedido">
-          <div className="linha" style={{ justifyContent: 'space-between' }}>
-            <h2 style={{ margin: 0 }}>{TIPOS_AJUDA[selecionado.tipo].emoji} {TIPOS_AJUDA[selecionado.tipo].rotulo}</h2>
-            <button className="botao botao-fraco" onClick={() => setSel(null)} aria-label="Fechar">✕</button>
-          </div>
-          <p>
-            <b>{selecionado.pessoas}</b> pessoa(s) · {selecionado.cidade} · esperando <b>{textoEspera(minutosEsperando(selecionado, agora))}</b>
-            <br />
-            Nível de alerta: <b>{['', 'amarelo', 'laranja', 'VERMELHO'][nivelAlerta(selecionado, agora)]}</b>
-            {selecionado.tem_vulneravel && ' · tem criança/idoso/doente'}
-            {selecionado.urgencia === 'alta' && ' · PERIGO AGORA'}
-          </p>
-          {selecionado.denunciado && <div className="alerta">Este pedido foi denunciado e aguarda moderação. Vá com cuidado redobrado.</div>}
-          <p className="pequeno">O ponto no mapa está deslocado 200–500 m. Endereço e telefone aparecem só depois de aceitar — e fica registrado que você viu.</p>
-          {msg && <div className="info" role="status">{msg}</div>}
-          <div className="grade-botoes">
-            {selecionado.status === 'aberto' ? (
-              <button className="botao botao-verde" disabled={ocupado || !sessao?.perfil.verificado} onClick={() => aceitar(selecionado.id)}>🤝 Vou ajudar</button>
-            ) : (
-              <span className="pequeno">{STATUS_PEDIDO[selecionado.status]}</span>
-            )}
-            <button className="botao botao-fraco" onClick={() => denunciar(selecionado.id)}>⚠️ Parece falso</button>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
