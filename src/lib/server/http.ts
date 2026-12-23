@@ -84,3 +84,17 @@ export function exigirCron(req: NextRequest): boolean {
   const h = req.headers.get('authorization') ?? '';
   return iguaisEmTempoConstante(h, `Bearer ${envServidor().CRON_SECRET}`);
 }
+
+/**
+ * Cache das rotas /api/publico. Com ?v=<versão> o conteúdo é daquela versão: a CDN pode
+ * guardar à vontade (a próxima mudança gera outra URL). Sem ?v, no máximo poucos segundos.
+ * O navegador nunca reaproveita sozinho (max-age=0): quem decide quando buscar é o site.
+ */
+export function cachePublico(req: NextRequest): Record<string, string> {
+  const versionada = req.nextUrl.searchParams.has('v');
+  return {
+    'Cache-Control': versionada
+      ? 'public, max-age=0, s-maxage=600, stale-while-revalidate=60'
+      : 'public, max-age=0, s-maxage=3, stale-while-revalidate=3',
+  };
+}

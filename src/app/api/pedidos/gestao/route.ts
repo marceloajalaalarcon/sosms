@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!origemValida(req)) return erro(403, 'Origem não permitida');
   const v = esquemaGestao.safeParse(await req.json().catch(() => null));
   if (!v.success) return erro(400, 'Dados inválidos');
-  if (!(await dentroDoLimite('gestao-ip', 'ip', ipDoCliente(req), 60, 600))) return erro(429, 'Aguarde um pouco');
+  if (!(await dentroDoLimite('gestao-ip', 'ip', ipDoCliente(req), 400, 600))) return erro(429, 'Aguarde um pouco');
 
   const sb = supabaseAdmin();
   const { data, error } = await sb.rpc('gestao_pedido', {

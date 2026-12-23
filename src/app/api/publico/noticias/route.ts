@@ -1,11 +1,11 @@
 // GET /api/publico/noticias — avisos oficiais que ainda não venceram.
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { supabasePublico } from '@/lib/server/supabase';
-import { erroInterno } from '@/lib/server/http';
+import { cachePublico, erroInterno } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const { data, error } = await supabasePublico()
     .from('noticias')
     .select('id, titulo, cidade, fonte, fonte_nome, fonte_link, publicada_em, expira_em')
@@ -15,6 +15,6 @@ export async function GET() {
   if (error) return erroInterno('publico-noticias', error);
   return NextResponse.json(
     { noticias: data, geradoEm: new Date().toISOString() },
-    { headers: { 'Cache-Control': 'public, max-age=20, s-maxage=30, stale-while-revalidate=300' } },
+    { headers: cachePublico(req) },
   );
 }

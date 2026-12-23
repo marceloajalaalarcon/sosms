@@ -1,6 +1,6 @@
 'use client';
 // Painel de monitoramento: mapa ao vivo (Supabase Realtime) + fila ordenada por RISCO.
-// Se o Realtime cair ou a cota acabar, entra em "modo econômico" (consulta a cada 30 s) — com aviso.
+// Se o Realtime cair ou a cota acabar, entra em "modo econômico" (consulta a cada 10 s e tenta religar) — com aviso.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -38,7 +38,7 @@ export function PainelVoluntario() {
   const [agora, setAgora] = useState(Date.now());
   const [f, setF] = useState({ cidade: '', tipo: 'todos', urgencia: '', espera: '', status: 'aberto', texto: '' });
   const camadas = useDadosPublicos(false);
-  const { noticias, setNoticias, ultimaAtualizacao, falhou } = useNoticias(true, 5 * 60000);
+  const { noticias, setNoticias, ultimaAtualizacao, falhou } = useNoticias(true);
 
   // ---------- carga inicial / recarga ----------
   const carregarFila = useCallback(async () => {
@@ -75,15 +75,44 @@ export function PainelVoluntario() {
     let canal: RealtimeChannel | null = null;
     let poll: ReturnType<typeof setInterval> | null = null;
     let renovar: ReturnType<typeof setTimeout> | null = null;
+    let religar: ReturnType<typeof setTimeout> | null = null;
+    let falhas = 0;
+    let ativo = true;
 
+    // Tempo real caiu: consulta a cada 10 s E tenta religar (5 s, 10 s, 20 s… até 60 s).
+    // Antes ficava preso em 30 s para sempre.
     const modoEconomico = () => {
       setConexao('economico');
-      if (!poll) poll = setInterval(() => !document.hidden && carregarFila(), 30000);
+      if (!poll) poll = setInterval(() => !document.hidden && carregarFila(), 10000);
+      if (religar || !ativo || document.hidden) return;
+      const espera = Math.min(60000, 5000 * 2 ** falhas++);
+      religar = setTimeout(async () => {
+        religar = null;
+        if (!ativo || document.hidden) return;
+        desligar();
+        const s = await carregarSessao();
+        if (s?.realtime) ligar(s.realtime.token, s.realtime.expiraEm);
+      }, espera);
+    };
+
+    // Renova o token curto SEMPRE antes de vencer (antes renovava só uma vez e o canal caía).
+    const agendarRenovacao = (expiraEm?: number) => {
+      if (renovar) clearTimeout(renovar);
+      if (!expiraEm) return;
+      const ms = Math.max(30000, expiraEm * 1000 - Date.now() - 120000);
+      renovar = setTimeout(async () => {
+        const s = await carregarSessao();
+        if (s?.realtime && ativo) {
+          await sb.realtime.setAuth(s.realtime.token);
+          agendarRenovacao(s.realtime.expiraEm);
+        }
+      }, ms);
     };
 
     const ligar = async (token: string, expiraEm?: number) => {
       await sb.realtime.setAuth(token);
-      canal = sb
+      if (!ativo) return;
+      const este = sb
         .channel('painel-voluntario')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_mapa' }, (ev) => {
           setPedidos((atual) => {
@@ -99,10 +128,15 @@ export function PainelVoluntario() {
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'noticias' }, (ev) => {
           setNoticias((l) => [ev.new as Noticia, ...l]);
-        })
-        .subscribe((estado) => {
+        });
+      canal = este;
+      este.subscribe((estado) => {
+          // Aviso de um canal antigo (já trocado/fechado por nós) não conta: evita religar em ciclo.
+          if (canal !== este || !ativo) return;
           if (estado === 'SUBSCRIBED') {
             setConexao('vivo');
+            falhas = 0;
+            carregarFila(); // pega o que mudou enquanto estava desconectado
             if (poll) {
               clearInterval(poll);
               poll = null;
@@ -111,19 +145,13 @@ export function PainelVoluntario() {
             modoEconomico();
           }
         });
-      // Renova o token curto antes de vencer (pede de novo ao servidor).
-      if (expiraEm) {
-        const ms = Math.max(30000, expiraEm * 1000 - Date.now() - 120000);
-        renovar = setTimeout(async () => {
-          const s = await carregarSessao();
-          if (s?.realtime) await sb.realtime.setAuth(s.realtime.token);
-        }, ms);
-      }
+      agendarRenovacao(expiraEm);
     };
 
     const desligar = () => {
-      if (canal) sb.removeChannel(canal);
-      canal = null;
+      const c = canal;
+      canal = null; // antes de remover: o "CLOSED" que vem depois é ignorado
+      if (c) sb.removeChannel(c);
     };
 
     const aoMudarVisibilidade = async () => {
@@ -139,10 +167,12 @@ export function PainelVoluntario() {
     ligar(sessao.realtime.token, sessao.realtime.expiraEm);
     document.addEventListener('visibilitychange', aoMudarVisibilidade);
     return () => {
+      ativo = false;
       document.removeEventListener('visibilitychange', aoMudarVisibilidade);
       desligar();
       if (poll) clearInterval(poll);
       if (renovar) clearTimeout(renovar);
+      if (religar) clearTimeout(religar);
     };
     // só reconecta quando muda o usuário
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,7 +289,7 @@ export function PainelVoluntario() {
           <div className="linha" style={{ marginBottom: 10 }}>
             <span className={`status-conexao ${conexao === 'vivo' ? 'vivo' : 'economico'}`} role="status">
               <span className={`ponto-vivo ${conexao === 'vivo' ? '' : 'parado'}`} aria-hidden="true" />
-              {conexao === 'vivo' ? 'AO VIVO' : conexao === 'economico' ? 'Modo econômico · atualiza a cada 30 s' : 'Conectando…'}
+              {conexao === 'vivo' ? 'AO VIVO' : conexao === 'economico' ? 'Reconectando · atualiza a cada 10 s' : 'Conectando…'}
             </span>
             {sessao && <span className="pequeno">Olá, {sessao.perfil.nome || 'voluntário'}</span>}
           </div>

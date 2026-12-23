@@ -54,9 +54,15 @@ function Cartao({ p, aoMudar }: { p: MeuPedido; aoMudar: () => void }) {
   );
 
   useEffect(() => {
+    // A vítima precisa ver "alguém está indo" logo: confere a cada 15 s e ao voltar para a tela.
     acao('status');
-    const t = setInterval(() => !document.hidden && acao('status'), 60000);
-    return () => clearInterval(t);
+    const t = setInterval(() => !document.hidden && acao('status'), 15000);
+    const volta = () => !document.hidden && acao('status');
+    document.addEventListener('visibilitychange', volta);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', volta);
+    };
   }, [acao]);
 
   const status = st?.status;

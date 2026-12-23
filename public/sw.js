@@ -1,6 +1,6 @@
 // Service worker da PWA: abre o "Pedir ajuda" mesmo sem internet.
 // NUNCA guarda em cache: rotas /api (exceto /api/publico), áreas logadas e respostas com dado pessoal.
-const VERSAO = 'sos-v1';
+const VERSAO = 'sos-v2'; // v2: dados públicos guardados sem ?v= (não acumulam)
 const CACHE_PAGINAS = `${VERSAO}-paginas`;
 const CACHE_ESTATICO = `${VERSAO}-estatico`;
 const CACHE_MAPA = `${VERSAO}-mapa`;
@@ -37,6 +37,18 @@ async function redePrimeiro(req, nomeCache, reserva) {
   }
 }
 
+// Dados públicos: sempre da rede; guarda UMA cópia por rota (sem o ?v=) só para abrir sem internet.
+async function publicoRedePrimeiro(req, url) {
+  const chave = url.origin + url.pathname;
+  try {
+    const r = await fetch(req);
+    if (r.ok && r.type === 'basic') (await caches.open(CACHE_PUBLICO)).put(chave, r.clone());
+    return r;
+  } catch {
+    return (await caches.match(chave)) || Response.error();
+  }
+}
+
 async function cachePrimeiro(req, nomeCache) {
   const c = await caches.match(req);
   if (c) return c;
@@ -63,7 +75,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   if (url.origin === self.location.origin) {
-    if (url.pathname.startsWith('/api/publico/')) return e.respondWith(redePrimeiro(req, CACHE_PUBLICO));
+    if (url.pathname.startsWith('/api/publico/')) return e.respondWith(publicoRedePrimeiro(req, url));
     if (url.pathname.startsWith('/api/')) return; // nunca em cache
     if (PRIVADAS.some((p) => url.pathname.startsWith(p))) return;
     if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icones/') || url.pathname.startsWith('/vendor/')) {

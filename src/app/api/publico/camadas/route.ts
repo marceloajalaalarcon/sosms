@@ -1,11 +1,11 @@
 // GET /api/publico/camadas — abrigos, pontos de doação e bloqueios (dados públicos oficiais).
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { supabasePublico } from '@/lib/server/supabase';
-import { erroInterno } from '@/lib/server/http';
+import { cachePublico, erroInterno } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const sb = supabasePublico();
   const agora = new Date().toISOString();
   const [abrigos, pontos, bloqueios] = await Promise.all([
@@ -17,6 +17,6 @@ export async function GET() {
   if (falha) return erroInterno('publico-camadas', falha);
   return NextResponse.json(
     { abrigos: abrigos.data, pontos: pontos.data, bloqueios: bloqueios.data, geradoEm: agora },
-    { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600' } },
+    { headers: cachePublico(req) },
   );
 }
