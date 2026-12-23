@@ -1,5 +1,5 @@
 'use client';
-// Faixa fina de avisos OFICIAIS. Some no fluxo de pedir ajuda e no painel (lá vira coluna).
+// Faixa fina de avisos OFICIAIS, só na tela de Abrigos (no mapa e no painel vira a pílula).
 // Público: busca leve a cada 60 s numa rota com cache de CDN (não abre conexão Realtime,
 // para não gastar a cota de 200 conexões simultâneas do plano grátis).
 import Link from 'next/link';
@@ -12,7 +12,9 @@ const ESCONDER_POR_MS = 60 * 60 * 1000;
 
 export function FaixaNoticias() {
   const caminho = usePathname();
-  const oculta = caminho === '/' || caminho.startsWith('/pedir') || caminho.startsWith('/ajudar') || caminho.startsWith('/moderacao') || caminho.startsWith('/noticias');
+  // Só em Abrigos. No mapa e no painel os avisos já ficam na pílula; nas demais telas
+  // (pedir, meu pedido, entrar…) uma faixa a mais só disputa atenção. "Avisos" está no menu.
+  const oculta = !caminho.startsWith('/abrigos');
   const { noticias, ultimaAtualizacao, falhou } = useNoticias(!oculta);
   const [indice, setIndice] = useState(0);
   const [fechada, setFechada] = useState(true);

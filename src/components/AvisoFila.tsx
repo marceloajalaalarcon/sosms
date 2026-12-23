@@ -44,15 +44,20 @@ export function AvisoFila() {
     <>
       <div ref={turnstile} className="turnstile-oculto" />
       {pendentes.length > 0 && (
-        <div className="aviso-fila pendente" role="alert">
-          <strong className="com-icone"><Icone nome="relogio" tamanho={18} />{pendentes.length === 1 ? 'Seu pedido AINDA NÃO FOI ENVIADO' : `${pendentes.length} pedidos AINDA NÃO ENVIADOS`}.</strong>{' '}
-          {online ? 'Enviando…' : 'Sem internet. Vamos enviar sozinhos quando a conexão voltar. Não feche o site se puder.'}
-          <span className="aviso-fila-emerg"> Perigo agora? Ligue 193.</span>
+        <div className="aviso-fila pendente" role="status">
+          <Icone nome="relogio" tamanho={16} />
+          <span>
+            <strong>{pendentes.length === 1 ? 'Pedido ainda não enviado' : `${pendentes.length} pedidos ainda não enviados`}.</strong>{' '}
+            {online ? 'Tentando de novo…' : 'Sem internet: enviamos sozinhos quando voltar.'}
+          </span>
+          <a href="tel:193" className="aviso-fila-emerg">Perigo: 193</a>
         </div>
       )}
       {recusados.length > 0 && (
-        <div className="aviso-fila recusado" role="alert">
-          <Icone nome="alerta" tamanho={16} /> Um pedido não foi aceito: {recusados[0].ultimoErro}. <Link href="/meu-pedido">Ver</Link>
+        <div className="aviso-fila recusado" role="status">
+          <Icone nome="alerta" tamanho={16} />
+          <span>Pedido não aceito: {recusados[0].ultimoErro}</span>
+          <Link href="/meu-pedido">Ver</Link>
         </div>
       )}
     </>

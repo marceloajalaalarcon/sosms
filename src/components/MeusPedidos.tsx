@@ -9,17 +9,33 @@ import { Icone, IconeTipo } from './Icone';
 
 type Status = { id: string; status: StatusPedido; tipo: TipoAjuda; cidade: string; expira_em: string; criado_em: string; codigo: string | null };
 
+/** O código prova que a ajuda CHEGOU: o voluntário só fecha o pedido digitando o que a vítima falar. */
+export function CodigoEntrega({ codigo }: { codigo: string }) {
+  return (
+    <div className="codigo-caixa" aria-label={`Seu código de entrega: ${codigo.split('').join(' ')}`}>
+      <small>Código de entrega</small>
+      <b>{codigo}</b>
+      <p className="codigo-explica">
+        Quando <u>receber</u> a ajuda, fale este código para o voluntário. Ele digita no celular dele e o pedido é dado como entregue.
+        Não fale antes de receber.
+      </p>
+    </div>
+  );
+}
+
 function Cartao({ p, aoMudar }: { p: MeuPedido; aoMudar: () => void }) {
   const [st, setSt] = useState<Status | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [confirmarApagar, setConfirmarApagar] = useState(false);
+  const [semRede, setSemRede] = useState(false);
 
   const acao = useCallback(
     async (a: 'status' | 'renovar' | 'recebi' | 'cancelar' | 'apagar') => {
       setOcupado(true);
       const r = await postar<{ pedido: Status }>('/api/pedidos/gestao', { token: p.token, acao: a });
       setOcupado(false);
+      setSemRede(!r.ok && r.status === 0);
       if (!r.ok) {
         setMsg(r.status === 0 ? 'Sem internet. Mostrando o que está salvo no celular.' : r.erro);
         if (r.status === 404) setSt(null);
@@ -69,12 +85,8 @@ function Cartao({ p, aoMudar }: { p: MeuPedido; aoMudar: () => void }) {
 
       <p><b>{status ? STATUS_PEDIDO[status] : 'Carregando…'}</b>{status === 'aberto' && venceEm != null ? <span className="pequeno"> · vence em cerca de {venceEm} h</span> : null}</p>
       {status === 'em_atendimento' && <div className="ok">Um voluntário aceitou e está a caminho. Fique perto do telefone.</div>}
-      {codigo && ativo && (
-        <div className="codigo-caixa" aria-label={`Seu código: ${codigo.split('').join(' ')}`}>
-          <small>Seu código. Diga ao voluntário SÓ depois de receber a ajuda.</small>
-          <b>{codigo}</b>
-        </div>
-      )}
+      {/* Sem internet o código salvo no celular continua visível: é justamente na hora da entrega que ele faz falta. */}
+      {codigo && (ativo || (!status && semRede)) && <CodigoEntrega codigo={codigo} />}
       {msg && <div className="info" role="status">{msg}</div>}
       <div className="acoes-grade">
         {(status === 'aberto' || status === 'expirado') && <button className="botao botao-azul" disabled={ocupado} onClick={() => acao('renovar')}><Icone nome="relogio" /> Ainda preciso</button>}

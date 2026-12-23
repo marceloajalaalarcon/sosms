@@ -10,6 +10,7 @@ import { comprimirFoto } from '@/lib/cliente/imagem';
 import { carregarTurnstile } from '@/lib/cliente/turnstile';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { Icone, IconeTipo } from './Icone';
+import { CodigoEntrega } from './MeusPedidos';
 
 type Estado = {
   tipo: TipoAjuda | null;
@@ -63,6 +64,13 @@ export function AssistentePedido() {
   };
 
   useEffect(() => titulo.current?.focus(), [passo]);
+
+  // Na tela final o estado do envio já está grande aqui: a faixa global da fila seria repetição.
+  useEffect(() => {
+    if (!idEnviado) return;
+    document.body.classList.add('fila-na-tela');
+    return () => document.body.classList.remove('fila-na-tela');
+  }, [idEnviado]);
 
   // Baixa o script anti-robô enquanto a pessoa preenche: no "Enviar" ele já está pronto.
   useEffect(() => {
@@ -168,12 +176,7 @@ export function AssistentePedido() {
           <>
             <h1 ref={titulo} tabIndex={-1} className="titulo-estado ok-cor"><Icone nome="checkCirculo" tamanho={30} />Pedido ENVIADO</h1>
             <div className="ok">Voluntários já podem ver seu pedido no mapa. Fique com o celular ligado e perto.</div>
-            {item?.resultado?.codigo && (
-              <>
-                <p><b>Seu código de confirmação.</b> Só diga para quem chegar com a ajuda, depois de receber:</p>
-                <div className="codigo-grande" aria-label={`Código ${item.resultado.codigo.split('').join(' ')}`}>{item.resultado.codigo}</div>
-              </>
-            )}
+            {item?.resultado?.codigo && <CodigoEntrega codigo={item.resultado.codigo} />}
             <p className="pequeno">O pedido vence em 24 h. Se ainda precisar, renove em “Meu pedido”.</p>
             <Link href="/meu-pedido" className="botao botao-largo">Ver meu pedido</Link>
           </>

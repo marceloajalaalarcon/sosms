@@ -209,6 +209,8 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     m.addControl(controleOndeEstou(m, setAvisoLocal), 'top-right');
 
     m.on('load', () => {
+      // Créditos do mapa começam RECOLHIDOS (só o "i"): abertos, cobriam o botão de localização no celular.
+      m.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
       const primeiroRotulo = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
 
       // Divisas estaduais em destaque (dados OpenStreetMap do próprio mapa base), para o MS aparecer recortado.

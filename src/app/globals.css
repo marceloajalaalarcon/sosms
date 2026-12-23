@@ -67,10 +67,13 @@ svg { display: block; flex: 0 0 auto; }
 @keyframes pulso { 0% { box-shadow: 0 0 0 0 rgba(224, 49, 49, 0.55); } 100% { box-shadow: 0 0 0 12px rgba(224, 49, 49, 0); } }
 
 /* ===== Fila offline ===== */
-.aviso-fila { margin: 10px auto 0; max-width: 760px; width: calc(100% - 24px); padding: 12px 14px; border-radius: 16px; font-size: 14px; font-weight: 700; border: 1.5px solid var(--line); background: var(--panel); }
+.aviso-fila { display: flex; align-items: center; gap: 8px; margin: 8px auto 0; max-width: 760px; width: calc(100% - 24px); padding: 8px 12px; border-radius: 14px; font-size: 13.5px; font-weight: 700; line-height: 1.3; border: 1.5px solid var(--line); background: var(--panel); }
+.aviso-fila > span { flex: 1; min-width: 0; }
+.aviso-fila > a { flex: none; font-weight: 900; color: inherit; white-space: nowrap; }
+body.fila-na-tela .aviso-fila.pendente { display: none; }
 .aviso-fila.pendente { background: var(--chip-red); border-color: var(--red); color: var(--ink); }
 .aviso-fila.recusado { background: var(--chip-amber); border-color: var(--amber); }
-.aviso-fila-emerg { font-weight: 900; }
+.aviso-fila-emerg { color: var(--red-ink) !important; }
 .turnstile-oculto { position: fixed; bottom: calc(var(--nav-h) + 8px); left: 50%; transform: translateX(-50%); z-index: 60; }
 
 /* ===== Botões ===== */
@@ -493,3 +496,19 @@ h1.com-icone, h2.com-icone, h3.com-icone, p.com-icone, b.com-icone { display: fl
 .aviso-local { display: flex; gap: 10px; align-items: flex-start; z-index: 8; border-color: var(--orange); }
 .aviso-local span { flex: 1; }
 .aviso-fechar { background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; min-width: 28px; min-height: 28px; }
+
+/* ===== Telas de mapa (início e painel) =====
+   O que fica acima do mapa (aviso da fila) ocupa o próprio espaço e o mapa encolhe:
+   antes o aviso empurrava o mapa para baixo da tela e cobria botões e a legenda. */
+body:has(.app) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+body:has(.app) > main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body:has(.app) .app { flex: 1; height: auto; min-height: 0; }
+body:has(.app) .aviso-fila { margin-bottom: 8px; }
+
+/* Celular: o "Pedir ajuda" já é o botão vermelho do meio do menu e "Preciso de ajuda" está no painel.
+   O terceiro, flutuando no mapa, cobria a atribuição e o botão de localização. */
+@media (max-width: 860px) {
+  .sos-flutuante { display: none; }
+}
+
+.codigo-explica { margin: 8px 0 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: #dbe9f3; }
