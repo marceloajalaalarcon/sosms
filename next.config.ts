@@ -24,6 +24,12 @@ for (const [nome, valor] of Object.entries(process.env)) {
   if (vazou) throw new Error(`PERIGO: a variável pública ${nome} contém uma chave SECRETA. Build interrompido.`);
 }
 
+// Link de confirmação de e-mail apontando para localhost em produção: barra o deploy com aviso claro.
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? '';
+if (process.env.VERCEL_ENV === 'production' && /localhost|127\.0\.0\.1/.test(siteUrl)) {
+  throw new Error('NEXT_PUBLIC_SITE_URL está como localhost na produção. Troque na Vercel pelo endereço real (https://...).');
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false, // não anuncia "X-Powered-By: Next.js"
   productionBrowserSourceMaps: false, // sem mapa do código-fonte para o atacante

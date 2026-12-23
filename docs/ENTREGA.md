@@ -324,6 +324,8 @@ Os fluxos (`02_fluxos.sql`) passaram 11 de 11: resgate vira urgente, reenvio off
    4. *URL Configuration*: Site URL `https://seu-site.vercel.app`, Redirect `https://seu-site.vercel.app/auth/confirmar`.
    5. *Sessions*: tempo de vida curto, se o seu plano permitir (não confirmado no grátis).
    6. *Rate Limits*: mantenha os padrões ou baixe.
+   7. **SMTP próprio (obrigatório para ter voluntários):** o e-mail padrão do Supabase só envia para membros da equipe do projeto e tem limite baixo por hora ([doc oficial](https://supabase.com/docs/guides/auth/auth-smtp)). Em *Authentication → Emails → SMTP Settings*, configure um provedor de e-mail (com domínio próprio verificado). Desligue o "rastreamento de cliques" no provedor, porque ele estraga o link de confirmação.
+   8. Se o link de confirmação abrir em `localhost`: corrija o item 4 (Site URL) e o `NEXT_PUBLIC_SITE_URL` na Vercel, faça redeploy e peça o link de novo. A mesma conta continua valendo.
 4. **Turnstile**
    1. Em dash.cloudflare.com → Turnstile → *Add widget*, informe o domínio `seu-site.vercel.app`.
    2. Copie a site key (pública) e a secret (secreta).

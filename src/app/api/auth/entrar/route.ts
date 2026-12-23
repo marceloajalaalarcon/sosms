@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
   if (!(await dentroDoLimite('login-ip', 'ip', ipDoCliente(req), 10, 900))) return erro(429, 'Muitas tentativas. Espere 15 minutos.');
 
   const sb = await supabaseUsuario();
-  const site = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(req.url).origin;
+  // Endereço de volta do e-mail. Em produção, um NEXT_PUBLIC_SITE_URL de localhost é ignorado
+  // (link de confirmação apontando para localhost). O Supabase ainda confere a lista de URLs permitidas.
+  const configurado = process.env.NEXT_PUBLIC_SITE_URL;
+  const ehLocal = !!configurado && /localhost|127\.0\.0\.1/.test(configurado);
+  const site = configurado && !(ehLocal && process.env.NODE_ENV === 'production') ? configurado : new URL(req.url).origin;
   const d = v.data;
 
   if (d.modo === 'link') {

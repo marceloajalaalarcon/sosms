@@ -73,31 +73,42 @@ export function AssistentePedido() {
   }, [idEnviado]);
 
   const pegarGps = () => {
-    if (!('geolocation' in navigator)) {
+    if (!('geolocation' in navigator) || !window.isSecureContext) {
       setGps('falhou');
+      setErroForm('Este navegador não libera a localização aqui. Marque no mapa onde você está.');
       setMostrarMapa(true);
       return;
     }
     setGps('buscando');
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        const { latitude, longitude, accuracy } = p.coords;
-        if (!dentroDaRegiao(latitude, longitude)) {
-          setGps('falhou');
-          setErroForm('Sua localização parece fora do Mato Grosso do Sul. Marque no mapa.');
-          setMostrarMapa(true);
-          return;
-        }
-        setE((s) => ({ ...s, lat: latitude, lng: longitude, precisao: Math.round(accuracy) }));
-        setGps('ok');
-        if (accuracy > 300) setMostrarMapa(true);
-      },
-      () => {
+    setErroForm(null);
+    const sucesso = (p: GeolocationPosition) => {
+      const { latitude, longitude, accuracy } = p.coords;
+      if (!dentroDaRegiao(latitude, longitude)) {
+        // Comum no computador: a localização vem do provedor de internet e cai em outra cidade/estado.
         setGps('falhou');
+        setErroForm('A localização veio de fora do Mato Grosso do Sul (no computador ela costuma ser imprecisa). Toque no mapa onde você está.');
         setMostrarMapa(true);
-      },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
-    );
+        return;
+      }
+      setE((s) => ({ ...s, lat: latitude, lng: longitude, precisao: Math.round(accuracy) }));
+      setGps('ok');
+      setMostrarMapa(true); // mostra o ponto para a pessoa conferir e corrigir com um toque
+    };
+    const falha = (err: GeolocationPositionError, tentouPreciso: boolean) => {
+      // GPS preciso demorou ou não existe (computador): tenta de novo pela rede, mais rápido.
+      if (tentouPreciso && err.code !== err.PERMISSION_DENIED) {
+        navigator.geolocation.getCurrentPosition(sucesso, (e2) => falha(e2, false), { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+        return;
+      }
+      setGps('falhou');
+      setMostrarMapa(true);
+      setErroForm(
+        err.code === err.PERMISSION_DENIED
+          ? 'A localização está bloqueada para este site. Toque no cadeado ao lado do endereço, em “Permissões”, e libere “Localização”. Ou marque no mapa.'
+          : 'Não consegui achar sua localização agora. Toque no mapa onde você está.',
+      );
+    };
+    navigator.geolocation.getCurrentPosition(sucesso, (e1) => falha(e1, true), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   };
 
   const escolherFoto = async (arq: File | undefined) => {
@@ -257,7 +268,7 @@ export function AssistentePedido() {
             <Icone nome={gps === 'ok' ? 'checkCirculo' : 'pino'} /> {gps === 'buscando' ? 'Procurando…' : gps === 'ok' ? 'Localização pega (pegar de novo)' : 'Usar minha localização'}
           </button>
           {gps === 'ok' && e.precisao != null && <p className="pequeno">Precisão: cerca de {e.precisao} m{e.precisao > 300 ? ' — confira tocando no mapa.' : '.'}</p>}
-          {gps === 'falhou' && <div className="alerta">Não consegui o GPS. Toque no mapa onde você está.</div>}
+          {gps === 'falhou' && !erroForm && <div className="alerta">Não consegui a localização. Toque no mapa onde você está.</div>}
           <button type="button" className="botao botao-fraco botao-largo" style={{ marginTop: 8 }} onClick={() => setMostrarMapa((v) => !v)}>
             {mostrarMapa ? 'Esconder mapa' : 'Marcar no mapa'}
           </button>
