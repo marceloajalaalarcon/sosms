@@ -23,7 +23,9 @@ async function viaORS(o: [number, number], d: [number, number], chave: string): 
   const r = await buscarPermitido('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
     method: 'POST',
     headers: { Authorization: chave, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ coordinates: [o, d] }),
+    // -1 = procura a rua mais próxima sem limite (padrão é 350 m: chácara e beira de rio ficavam sem rota)
+    body: JSON.stringify({ coordinates: [o, d], radiuses: [-1, -1] }),
+    timeoutMs: 7000,
   });
   if (!r.ok) {
     if (r.status === 429 || r.status === 403) logErro('ors', `cota/permissão ${r.status}`);
@@ -37,7 +39,7 @@ async function viaORS(o: [number, number], d: [number, number], chave: string): 
 
 async function viaOSRM(o: [number, number], d: [number, number]): Promise<Rota | null> {
   const url = `https://router.project-osrm.org/route/v1/driving/${o[0]},${o[1]};${d[0]},${d[1]}?overview=full&geometries=geojson`;
-  const r = await buscarPermitido(url);
+  const r = await buscarPermitido(url, { timeoutMs: 7000 });
   if (!r.ok) return null;
   const j = await r.json();
   const rt = j?.routes?.[0];

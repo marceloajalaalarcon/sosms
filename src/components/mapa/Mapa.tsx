@@ -5,6 +5,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import * as maplibregl from 'maplibre-gl';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { obterLocalizacao, textoPrecisao } from '@/lib/cliente/localizacao';
 import { REGIAO, TIPOS_AJUDA, STATUS_PEDIDO } from '@/lib/shared/config';
 import { Icone, type NomeIcone } from '../Icone';
 import { corMarcador, minutosEsperando, nivelAlerta, raioMarcador, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
@@ -29,7 +30,10 @@ type Props = {
   rota?: { type: 'LineString'; coordinates: [number, number][] } | null;
   destino?: [number, number] | null;
   marcador?: [number, number] | null;
-  onClicarMapa?: (lngLat: [number, number]) => void;
+  /** Raio de incerteza do marcador, em metros (círculo em volta do ponto). */
+  precisaoM?: number | null;
+  /** `erroM`: quanto um toque pode errar no zoom atual, em metros. */
+  onClicarMapa?: (lngLat: [number, number], erroM: number) => void;
   mostrarControleCamadas?: boolean;
   className?: string;
 };
@@ -69,41 +73,39 @@ function controleOndeEstou(m: maplibregl.Map, avisar: (t: string | null) => void
     botao.classList.remove('maplibregl-ctrl-geolocate-waiting', 'maplibregl-ctrl-geolocate-active', 'maplibregl-ctrl-geolocate-active-error');
     if (c) botao.classList.add(`maplibregl-ctrl-geolocate-${c}`);
   };
-  const achou = (p: GeolocationPosition) => {
-    const { latitude, longitude } = p.coords;
-    if (!dentroDoMS(latitude, longitude)) {
-      estado('active-error');
-      avisar('Sua localização veio de fora do Mato Grosso do Sul. No computador ela costuma ser imprecisa (vem da internet, não do GPS).');
-      return;
-    }
-    estado('active');
-    avisar(null);
-    const el = document.createElement('div');
-    el.className = 'maplibregl-user-location-dot';
-    ponto?.remove();
-    ponto = new maplibregl.Marker({ element: el }).setLngLat([longitude, latitude]).addTo(m);
-    m.flyTo({ center: [longitude, latitude], zoom: Math.max(m.getZoom(), 13) });
+  const mostrar = (latitude: number, longitude: number) => {
+    if (!ponto) {
+      const el = document.createElement('div');
+      el.className = 'maplibregl-user-location-dot';
+      ponto = new maplibregl.Marker({ element: el }).setLngLat([longitude, latitude]).addTo(m);
+      m.flyTo({ center: [longitude, latitude], zoom: Math.max(m.getZoom(), 15) });
+    } else ponto.setLngLat([longitude, latitude]);
   };
-  const falhou = (err: GeolocationPositionError, tentouPreciso: boolean) => {
-    if (tentouPreciso && err.code !== err.PERMISSION_DENIED) {
-      navigator.geolocation.getCurrentPosition(achou, (e) => falhou(e, false), { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+  let busca: AbortController | null = null;
+  botao.addEventListener('click', async () => {
+    busca?.abort();
+    const esta = (busca = new AbortController());
+    ponto?.remove();
+    ponto = null;
+    estado('waiting');
+    const r = await obterLocalizacao({ signal: esta.signal, aoMelhorar: (p) => dentroDoMS(p.lat, p.lng) && mostrar(p.lat, p.lng) });
+    if (esta.signal.aborted) return;
+    if (r.ok && dentroDoMS(r.posicao.lat, r.posicao.lng)) {
+      estado('active');
+      m.easeTo({ center: [r.posicao.lng, r.posicao.lat] });
+      avisar(r.posicao.precisao > 100 ? `Localização aproximada: pode errar até ${textoPrecisao(r.posicao.precisao)}. Ao ar livre, com o GPS ligado, melhora.` : null);
       return;
     }
     estado('active-error');
     avisar(
-      err.code === err.PERMISSION_DENIED
-        ? 'A localização está bloqueada. Toque no cadeado ao lado do endereço do site e libere “Localização”. No computador, confira também se a localização do Windows/Mac está ligada.'
-        : 'Não consegui achar sua localização agora. Tente de novo em alguns segundos.',
+      r.ok
+        ? 'Sua localização veio de fora do Mato Grosso do Sul. No computador ela costuma ser imprecisa (vem da internet, não do GPS).'
+        : r.motivo === 'bloqueada'
+          ? 'A localização está bloqueada. Toque no cadeado ao lado do endereço do site e libere “Localização”. No computador, confira também se a localização do Windows/Mac está ligada.'
+          : r.motivo === 'sem-suporte'
+            ? 'Este navegador não libera a localização nesta página (precisa abrir pelo endereço https).'
+            : 'Não consegui achar sua localização agora. Tente de novo em alguns segundos.',
     );
-  };
-  botao.addEventListener('click', () => {
-    if (!('geolocation' in navigator) || !window.isSecureContext) {
-      estado('active-error');
-      avisar('Este navegador não libera a localização nesta página (precisa abrir pelo endereço https).');
-      return;
-    }
-    estado('waiting');
-    navigator.geolocation.getCurrentPosition(achou, (e) => falhou(e, true), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   });
   let caixa: HTMLDivElement | null = null;
   return {
@@ -114,11 +116,26 @@ function controleOndeEstou(m: maplibregl.Map, avisar: (t: string | null) => void
       return caixa;
     },
     onRemove: () => {
+      busca?.abort();
       ponto?.remove();
       caixa?.remove();
     },
   };
 }
+
+/** Círculo de `raioM` metros em volta do ponto. */
+function circulo([lng, lat]: [number, number], raioM: number): GeoJSON.Feature {
+  const dLat = raioM / 111320;
+  const dLng = dLat / Math.cos((lat * Math.PI) / 180);
+  const anel = Array.from({ length: 49 }, (_, i) => {
+    const a = (i / 48) * 2 * Math.PI;
+    return [lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)];
+  });
+  return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [anel] }, properties: {} };
+}
+
+/** Quanto um toque de dedo (~15 px) pode errar neste zoom, em metros. */
+const erroDoToque = (zoom: number, lat: number) => Math.round((15 * 78271.5 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom);
 
 /** Margens para o MS não ficar embaixo da faixa de avisos, das camadas ou do painel. */
 function paddingMS() {
@@ -294,6 +311,8 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       });
 
       // Ponto escolhido pela vítima / destino do voluntário
+      m.addSource('precisao', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      m.addLayer({ id: 'precisao', type: 'fill', source: 'precisao', paint: { 'fill-color': '#0089b3', 'fill-opacity': 0.18, 'fill-outline-color': '#0089b3' } });
       m.addSource('marcador', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       m.addLayer({ id: 'marcador', type: 'circle', source: 'marcador', paint: { 'circle-radius': 12, 'circle-color': '#e03131', 'circle-stroke-color': '#fff', 'circle-stroke-width': 4 } });
 
@@ -347,7 +366,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       }
       m.on('click', (e) => {
         const cb = propsRef.current.onClicarMapa;
-        if (cb) cb([e.lngLat.lng, e.lngLat.lat]);
+        if (cb) cb([e.lngLat.lng, e.lngLat.lat], erroDoToque(m.getZoom(), e.lngLat.lat));
       });
 
       pronto.current = true;
@@ -362,7 +381,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
   }, []);
 
   // ---------- dados ----------
-  const { pedidos, abrigos, pontos, bloqueios, rota, destino, marcador, selecionado } = props;
+  const { pedidos, abrigos, pontos, bloqueios, rota, destino, marcador, selecionado, precisaoM } = props;
 
   useEffect(() => {
     if (!carregado) return;
@@ -392,13 +411,28 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     }
   }, [carregado, rota]);
 
+  // Números (e não o array) nas dependências: quem usa o mapa recria o array a cada segundo.
+  const [pLng, pLat] = marcador ?? destino ?? [null, null];
   useEffect(() => {
     if (!carregado) return;
-    const ponto = marcador ?? destino;
-    (mapa.current!.getSource('marcador') as maplibregl.GeoJSONSource).setData(
-      ponto ? { type: 'Feature', geometry: { type: 'Point', coordinates: ponto }, properties: {} } : { type: 'FeatureCollection', features: [] },
-    );
-  }, [carregado, marcador, destino]);
+    const m = mapa.current!;
+    const fonte = (id: string) => m.getSource(id) as maplibregl.GeoJSONSource;
+    const nada: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+    if (pLng == null || pLat == null) {
+      fonte('marcador').setData(nada);
+      fonte('precisao').setData(nada);
+      return;
+    }
+    fonte('marcador').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [pLng, pLat] }, properties: {} });
+    fonte('precisao').setData(precisaoM ? circulo([pLng, pLat], precisaoM) : nada);
+  }, [carregado, pLng, pLat, precisaoM]);
+
+  // Leva o mapa até o ponto: com o estado inteiro na tela não dá para conferir nem marcar direito.
+  useEffect(() => {
+    if (!carregado || pLng == null || pLat == null) return;
+    const m = mapa.current!;
+    if (m.getZoom() < 15 || !m.getBounds().contains([pLng, pLat])) m.easeTo({ center: [pLng, pLat], zoom: Math.max(m.getZoom(), 16), duration: 700 });
+  }, [carregado, pLng, pLat]);
 
   useEffect(() => {
     if (!carregado) return;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { chamar, postar } from '@/lib/cliente/api';
+import { obterLocalizacao, textoPrecisao } from '@/lib/cliente/localizacao';
 import { EMERGENCIA, TIPOS_AJUDA, type TipoAjuda } from '@/lib/shared/config';
 import { textoEspera } from '@/lib/shared/prioridade';
 import { MapaDinamico } from './mapa/MapaDinamico';
@@ -56,23 +57,41 @@ export function Atendimento({ id }: { id: string }) {
 
   const destino: [number, number] | null = d?.coords ? (d.coords.split(',').map(Number).reverse() as [number, number]) : null;
 
-  const tracarRota = () => {
-    if (!destino) return;
+  const [tracando, setTracando] = useState(false);
+  const tracarRota = async () => {
+    if (!destino || tracando) return;
+    setTracando(true);
     setAvisoRota('Pegando sua localização…');
-    navigator.geolocation.getCurrentPosition(
-      async (p) => {
-        const r = await postar<{ rota: Rota | null; bloqueios: Bloqueio[]; aviso?: string }>('/api/voluntario/rota', {
-          origem: [p.coords.longitude, p.coords.latitude],
-          destino,
-        });
-        if (!r.ok) return setAvisoRota(r.erro + ' Use os botões do app de mapas.');
-        setRota(r.rota);
-        setBloqueios(r.bloqueios);
-        setAvisoRota(r.aviso ?? null);
-      },
-      () => setAvisoRota('Sem GPS. Use os botões do app de mapas abaixo.'),
-      { enableHighAccuracy: true, timeout: 20000 },
-    );
+    const l = await obterLocalizacao({ alvoM: 50, melhorarPorMs: 6000 });
+    if (!l.ok) {
+      setTracando(false);
+      return setAvisoRota(
+        l.motivo === 'bloqueada'
+          ? 'A localização está bloqueada para este site. Libere no cadeado ao lado do endereço, ou use os botões abaixo.'
+          : 'Não consegui sua localização. Use os botões do app de mapas abaixo.',
+      );
+    }
+    setAvisoRota('Calculando a rota…');
+    // O servidor pode tentar 2 serviços de rota: a espera aqui precisa ser maior que a dele.
+    const r = await chamar<{ rota: Rota | null; bloqueios: Bloqueio[]; aviso?: string }>('/api/voluntario/rota', {
+      method: 'POST',
+      body: JSON.stringify({ origem: [l.posicao.lng, l.posicao.lat], destino }),
+      timeoutMs: 25000,
+    });
+    setTracando(false);
+    if (!r.ok) return setAvisoRota(r.status === 400 ? 'Sua localização veio de longe do Mato Grosso do Sul. Use os botões abaixo.' : `${r.erro}. Use os botões do app de mapas.`);
+    setRota(r.rota);
+    setBloqueios(r.bloqueios);
+    setAvisoRota(r.aviso ?? (l.posicao.precisao > 100 ? `Sua localização está aproximada (erro de até ${textoPrecisao(l.posicao.precisao)}): confira o começo da rota.` : null));
+  };
+
+  const copiarLocal = async () => {
+    try {
+      await navigator.clipboard.writeText(d?.coords ?? '');
+      setAvisoRota('Coordenadas copiadas. Cole na busca do seu app de mapas.');
+    } catch {
+      setAvisoRota(`Coordenadas: ${d?.coords ?? ''}`);
+    }
   };
 
   const acao = async (a: 'desistir' | 'estender') => {
@@ -191,10 +210,13 @@ export function Atendimento({ id }: { id: string }) {
         )}
         {avisoRota && <p className="info">{avisoRota}</p>}
         <div className="acoes-grade">
-          <button className="botao botao-azul largo" onClick={tracarRota}><Icone nome="bussola" /> Traçar rota aqui</button>
-          <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Google Maps</a>
+          <button className="botao botao-azul largo" disabled={tracando} onClick={tracarRota}><Icone nome="bussola" /> {tracando ? 'Aguarde…' : 'Traçar rota aqui'}</button>
+          <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`} target="_blank" rel="noopener noreferrer">Google Maps</a>
           <a className="botao" href={`https://waze.com/ul?ll=${lat},${lng}&navigate=yes`} target="_blank" rel="noopener noreferrer">Waze</a>
-          <a className="botao largo" href={`geo:${lat},${lng}`}>Outro app de mapas</a>
+          {/* "geo:" só existe no Android; no iPhone abre o Mapas da Apple. */}
+          {/Android/i.test(navigator.userAgent) && <a className="botao" href={`geo:${lat},${lng}?q=${lat},${lng}`}>Outro app</a>}
+          {/iPhone|iPad/i.test(navigator.userAgent) && <a className="botao" href={`https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d`}>Mapas da Apple</a>}
+          <button type="button" className="botao" onClick={copiarLocal}>Copiar local</button>
         </div>
       </Bloco>
 

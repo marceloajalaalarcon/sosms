@@ -8,6 +8,7 @@ import { normalizarTelefone } from '@/lib/shared/validacao';
 import { enfileirar, lerFila, novoToken, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
 import { comprimirFoto } from '@/lib/cliente/imagem';
 import { carregarTurnstile } from '@/lib/cliente/turnstile';
+import { obterLocalizacao, textoPrecisao } from '@/lib/cliente/localizacao';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { Icone, IconeTipo } from './Icone';
 import { CodigoEntrega } from './MeusPedidos';
@@ -85,43 +86,37 @@ export function AssistentePedido() {
     return ouvirFila(ler);
   }, [idEnviado]);
 
-  const pegarGps = () => {
-    if (!('geolocation' in navigator) || !window.isSecureContext) {
-      setGps('falhou');
-      setErroForm('Este navegador não libera a localização aqui. Marque no mapa onde você está.');
-      setMostrarMapa(true);
-      return;
-    }
+  const buscaGps = useRef<AbortController | null>(null);
+  useEffect(() => () => buscaGps.current?.abort(), []);
+
+  const pegarGps = async () => {
+    buscaGps.current?.abort();
+    const busca = new AbortController();
+    buscaGps.current = busca;
     setGps('buscando');
     setErroForm(null);
-    const sucesso = (p: GeolocationPosition) => {
-      const { latitude, longitude, accuracy } = p.coords;
-      if (!dentroDaRegiao(latitude, longitude)) {
-        // Comum no computador: a localização vem do provedor de internet e cai em outra cidade/estado.
-        setGps('falhou');
-        setErroForm('A localização veio de fora do Mato Grosso do Sul (no computador ela costuma ser imprecisa). Toque no mapa onde você está.');
+    const r = await obterLocalizacao({
+      signal: busca.signal,
+      // Mostra a primeira leitura na hora e vai corrigindo o ponto enquanto o GPS melhora.
+      aoMelhorar: ({ lat, lng, precisao }) => {
+        if (!dentroDaRegiao(lat, lng)) return;
+        setE((s) => ({ ...s, lat, lng, precisao }));
         setMostrarMapa(true);
-        return;
-      }
-      setE((s) => ({ ...s, lat: latitude, lng: longitude, precisao: Math.round(accuracy) }));
-      setGps('ok');
-      setMostrarMapa(true); // mostra o ponto para a pessoa conferir e corrigir com um toque
-    };
-    const falha = (err: GeolocationPositionError, tentouPreciso: boolean) => {
-      // GPS preciso demorou ou não existe (computador): tenta de novo pela rede, mais rápido.
-      if (tentouPreciso && err.code !== err.PERMISSION_DENIED) {
-        navigator.geolocation.getCurrentPosition(sucesso, (e2) => falha(e2, false), { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
-        return;
-      }
-      setGps('falhou');
-      setMostrarMapa(true);
-      setErroForm(
-        err.code === err.PERMISSION_DENIED
+      },
+    });
+    if (busca.signal.aborted) return; // a pessoa marcou no mapa: vale o que ela marcou
+    if (r.ok && dentroDaRegiao(r.posicao.lat, r.posicao.lng)) return setGps('ok');
+    setGps('falhou');
+    setMostrarMapa(true);
+    setErroForm(
+      r.ok
+        ? 'A localização veio de fora do Mato Grosso do Sul (no computador ela costuma ser imprecisa). Toque no mapa onde você está.'
+        : r.motivo === 'bloqueada'
           ? 'A localização está bloqueada para este site. Toque no cadeado ao lado do endereço, em “Permissões”, e libere “Localização”. Ou marque no mapa.'
-          : 'Não consegui achar sua localização agora. Toque no mapa onde você está.',
-      );
-    };
-    navigator.geolocation.getCurrentPosition(sucesso, (e1) => falha(e1, true), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+          : r.motivo === 'sem-suporte'
+            ? 'Este navegador não libera a localização aqui. Marque no mapa onde você está.'
+            : 'Não consegui achar sua localização agora. Toque no mapa onde você está.',
+    );
   };
 
   const escolherFoto = async (arq: File | undefined) => {
@@ -153,7 +148,7 @@ export function AssistentePedido() {
         vulneraveis: e.vulneraveis as (typeof VULNERAVEIS)[number][],
         lat: Number(e.lat.toFixed(6)),
         lng: Number(e.lng.toFixed(6)),
-        precisaoGps: e.precisao,
+        precisaoGps: e.precisao == null ? null : Math.min(100000, e.precisao),
         cidade: e.cidade,
         endereco: e.endereco,
         nome: e.nome,
@@ -272,9 +267,13 @@ export function AssistentePedido() {
         <>
           <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Onde você está?</h1>
           <button type="button" className="botao botao-azul botao-largo" onClick={pegarGps} disabled={gps === 'buscando'}>
-            <Icone nome={gps === 'ok' ? 'checkCirculo' : 'pino'} /> {gps === 'buscando' ? 'Procurando…' : gps === 'ok' ? 'Localização pega (pegar de novo)' : 'Usar minha localização'}
+            <Icone nome={gps === 'ok' ? 'checkCirculo' : 'pino'} /> {gps === 'buscando' ? (e.precisao != null ? 'Melhorando a precisão…' : 'Procurando…') : gps === 'ok' ? 'Localização pega (pegar de novo)' : 'Usar minha localização'}
           </button>
-          {gps === 'ok' && e.precisao != null && <p className="pequeno">Precisão: cerca de {e.precisao} m{e.precisao > 300 ? ' — confira tocando no mapa.' : '.'}</p>}
+          {e.lat != null && e.precisao != null && (
+            e.precisao > 100
+              ? <div className="alerta" role="status">Local ainda impreciso (erro de até {textoPrecisao(e.precisao)}). Aproxime o mapa e toque no ponto exato.</div>
+              : <p className="pequeno" role="status">Precisão: cerca de {textoPrecisao(e.precisao)}. Se o ponto estiver errado, toque no lugar certo.</p>
+          )}
           {gps === 'falhou' && !erroForm && <div className="alerta">Não consegui a localização. Toque no mapa onde você está.</div>}
           <button type="button" className="botao botao-fraco botao-largo" style={{ marginTop: 8 }} onClick={() => setMostrarMapa((v) => !v)}>
             {mostrarMapa ? 'Esconder mapa' : 'Marcar no mapa'}
@@ -285,9 +284,12 @@ export function AssistentePedido() {
                 mostrarControleCamadas={false}
                 camadasIniciais={{ pedidos: false, abrigos: false, pontos: false, bloqueios: false }}
                 marcador={e.lat != null && e.lng != null ? [e.lng, e.lat] : null}
-                onClicarMapa={([lng, lat]) => {
+                precisaoM={e.precisao}
+                onClicarMapa={([lng, lat], erroM) => {
                   if (!dentroDaRegiao(lat, lng)) return setErroForm('Esse ponto está fora da área atendida.');
-                  setE((s) => ({ ...s, lat, lng, precisao: null }));
+                  buscaGps.current?.abort();
+                  setGps('parado');
+                  setE((s) => ({ ...s, lat, lng, precisao: erroM }));
                   setErroForm(null);
                 }}
               />
