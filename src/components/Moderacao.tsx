@@ -9,6 +9,7 @@ import { Bloco } from './Cabecalho';
 
 type Dados = {
   papel: string;
+  eu: string;
   voluntarios: { id: string; nome: string; cidade: string; papel: string; verificado: boolean; criado_em: string }[];
   denuncias: { id: string; pedido_id: string; motivo: string; criada_em: string }[];
   noticias: { id: string; titulo: string; cidade: string; fonte_nome: string; publicada_em: string; expira_em: string }[];
@@ -112,12 +113,12 @@ export function Moderacao() {
                 <span className="avatar">{(v.nome || '?').trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span>
                 <div className="info-linha">
                   <b>{v.nome || '(sem nome)'} <span className={`etiqueta ${v.verificado ? 'etiqueta-ok' : 'etiqueta-espera'}`}>{v.verificado ? 'verificado' : 'pendente'}</span></b>
-                  <small>{v.cidade || 'cidade não informada'} · {v.papel}</small>
+                  <small>{v.cidade || 'cidade não informada'} · {v.papel}{v.id === d.eu ? ' · você' : ''}</small>
                   {tel[v.id] && <small className="com-icone" style={{ display: 'flex', marginTop: 4 }}><Icone nome="telefone" tamanho={14} /><a href={`tel:${tel[v.id]}`}>{tel[v.id]}</a></small>}
                 </div>
                 <button className="botao botao-fraco" onClick={async () => { const r = await acao({ acao: 'telefone', voluntario: v.id }, 'Telefone exibido (registrado no log)'); if (r.ok) setTel((t) => ({ ...t, [v.id]: r.telefone ?? 'sem telefone' })); }}><Icone nome="telefone" tamanho={16} /> Ver</button>
-                <button className={`botao ${v.verificado ? '' : 'botao-verde'}`} onClick={() => acao({ acao: 'verificar', voluntario: v.id, verificado: !v.verificado })}>{v.verificado ? 'Revogar' : 'Verificar'}</button>
-                {d.papel === 'admin' && (
+                {v.id !== d.eu && <button className={`botao ${v.verificado ? '' : 'botao-verde'}`} onClick={() => acao({ acao: 'verificar', voluntario: v.id, verificado: !v.verificado })}>{v.verificado ? 'Revogar' : 'Verificar'}</button>}
+                {d.papel === 'admin' && v.id !== d.eu && (
                   <select aria-label={`Papel de ${v.nome || 'voluntário'}`} value={v.papel} onChange={(e) => acao({ acao: 'papel', voluntario: v.id, papel: e.target.value })}>
                     <option value="voluntario">voluntário</option>
                     <option value="moderador">moderador</option>

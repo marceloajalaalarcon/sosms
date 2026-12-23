@@ -69,8 +69,13 @@ export async function dentroDoLimite(rotulo: string, tipo: 'ip' | 'tel' | 'vol',
 /** Só as mensagens que NÓS escrevemos no SQL (P0001/P0002) chegam ao usuário. */
 export function respostaDoBanco(onde: string, e: { code?: string; message?: string }) {
   if (e.code === 'P0001') return erro(409, e.message ?? 'Não foi possível');
-  if (e.code === 'P0002') return erro(404, 'Não encontrado');
-  if (e.code === '42501' || e.code === '28000') return erro(403, 'Sem permissão para isso');
+  // 23503 = chave estrangeira: o pedido/voluntário citado não existe (ex.: denúncia de pedido apagado).
+  if (e.code === 'P0002' || e.code === '23503') return erro(404, 'Não encontrado');
+  if (e.code === '42501') {
+    logErro(onde, e); // aparece no log da Vercel com o motivo escrito no SQL
+    return erro(403, 'Sem permissão para isso');
+  }
+  // 28000 = chave de criptografia ausente/errada: é configuração NOSSA, não falta de permissão do usuário.
   if (e.code === '22023') return erro(400, 'Dados inválidos');
   return erroInterno(onde, e);
 }

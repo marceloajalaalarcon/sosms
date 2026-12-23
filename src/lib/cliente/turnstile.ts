@@ -37,8 +37,26 @@ export function carregarTurnstile(): Promise<API> {
  * Pega um token NOVO na hora do envio. Importante para a fila offline: o token
  * vale ~5 min, então não dá para gerar na hora de preencher e mandar 2 horas depois.
  */
-export async function obterTokenTurnstile(container: HTMLElement, timeoutMs = 30000): Promise<string> {
+let caixaFixa: HTMLDivElement | null = null;
+
+/**
+ * Caixa do widget presa ao <body>, fora do React. Se o widget for desenhado numa
+ * <div> que o React desmonta logo depois (ex.: troca de tela ao enviar), o iframe
+ * nunca responde e o envio fica parado até o tempo limite.
+ */
+function caixaPersistente(): HTMLDivElement {
+  if (!caixaFixa || !caixaFixa.isConnected) {
+    caixaFixa = document.createElement('div');
+    caixaFixa.className = 'turnstile-oculto';
+    document.body.appendChild(caixaFixa);
+  }
+  return caixaFixa;
+}
+
+export async function obterTokenTurnstile(containerPedido?: HTMLElement | null, timeoutMs = 30000): Promise<string> {
   const api = await carregarTurnstile();
+  // Recebe a caixa só se ela ainda está na página no momento de desenhar.
+  const container = containerPedido?.isConnected ? containerPedido : caixaPersistente();
   const chave = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!;
   return new Promise<string>((ok, falha) => {
     let id = '';

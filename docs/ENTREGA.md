@@ -97,6 +97,7 @@
 Os arquivos ficam prontos para colar no SQL Editor:
 - `supabase/migrations/0001_esquema.sql`: tabelas, PostGIS, índices, RLS, policies, visão pública, criptografia, funções, Storage e Realtime.
 - `supabase/migrations/0002_agendamentos.sql`: pg_cron a cada 5 min.
+- `supabase/migrations/0003_desempenho_rls.sql`: policies que rodam a checagem de papel 1 vez por consulta (não por linha) e permissões explícitas da service_role.
 - `supabase/testes/01_ataques.sql` (22 ataques) e `02_fluxos.sql` (11 fluxos). Os dois apagam o que criam.
 
 ### 3.1 Cada tabela, em uma frase
@@ -178,7 +179,7 @@ PROJECT/
 ├─ .env.example              só NOMES das variáveis (valor real NUNCA no Git)
 ├─ .gitleaks.toml  .githooks/pre-commit   barram commit com segredo
 ├─ .github/                  Dependabot + CI (audit, build, verificação do pacote, gitleaks)
-├─ supabase/migrations/      0001_esquema.sql, 0002_agendamentos.sql
+├─ supabase/migrations/      0001_esquema.sql, 0002_agendamentos.sql, 0003_desempenho_rls.sql
 ├─ supabase/testes/          01_ataques.sql, 02_fluxos.sql
 ├─ scripts/                  gerar-chave, gerar-icones, copiar-worker-mapa, limpar-pacote, verificar-pacote
 ├─ public/                   sw.js (PWA), manifest.webmanifest, icones/, vendor/ (worker do mapa)
@@ -317,6 +318,7 @@ Os fluxos (`02_fluxos.sql`) passaram 11 de 11: resgate vira urgente, reenvio off
    1. Abra *SQL Editor*, cole `0001_esquema.sql` inteiro e rode.
    2. Em *Database → Extensions*, ligue `pg_cron`.
    3. Rode `0002_agendamentos.sql`.
+   4. Rode `0003_desempenho_rls.sql` (também em banco que já estava no ar).
 3. **Configurar o Auth** (*Authentication*)
    1. *Sign In / Providers → Email*: ligado, com "Confirm email" ligado.
    2. *Attack Protection → Captcha*: Turnstile, colando a **secret** do Turnstile.

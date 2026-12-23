@@ -22,7 +22,18 @@ export async function GET() {
   ]);
   const falha = vols.error ?? den.error ?? not.error ?? bloq.error;
   if (falha) return erroInterno('moderacao-get', falha);
-  return NextResponse.json({ ok: true, papel: r.s.perfil.papel, voluntarios: vols.data, denuncias: den.data, noticias: not.data, bloqueios: bloq.data });
+  return NextResponse.json({ ok: true, papel: r.s.perfil.papel, eu: r.s.usuario.id, voluntarios: vols.data, denuncias: den.data, noticias: not.data, bloqueios: bloq.data });
+}
+
+const CAMPOS: Record<string, string> = {
+  titulo: 'título (mínimo 10 letras)', cidade: 'cidade', fonte: 'tipo de fonte', fonte_nome: 'nome da fonte',
+  fonte_link: 'link da fonte (precisa começar com https://)', horas_validade: 'validade em horas (1 a 168)',
+  rodovia: 'rodovia', trecho: 'trecho', tipo: 'tipo', lat: 'latitude (dentro do MS)', lng: 'longitude (dentro do MS)',
+  nome: 'nome (mínimo 3 letras)', endereco: 'endereço', capacidade: 'capacidade', aceita: 'o que aceita',
+};
+function campoInvalido(issue?: { path: PropertyKey[] }) {
+  const campo = issue?.path.filter((p) => typeof p === 'string' && p !== 'noticia').pop() as string | undefined;
+  return campo && CAMPOS[campo] ? `Confira o campo: ${CAMPOS[campo]}.` : 'Dados inválidos. Confira o formulário.';
 }
 
 const coord = { lat: z.number().min(-27).max(-15), lng: z.number().min(-61).max(-48) };
@@ -53,12 +64,16 @@ const esquema = z.discriminatedUnion('acao', [
 export async function POST(req: NextRequest) {
   if (!origemValida(req)) return erro(403, 'Origem não permitida');
   const v = esquema.safeParse(await req.json().catch(() => null));
-  if (!v.success) return erro(400, 'Dados inválidos');
+  if (!v.success) return erro(400, campoInvalido(v.error.issues[0]));
   const d = v.data;
   const r = await exigirModerador(d.acao === 'papel');
   if (!r.ok) return r.resposta;
   const sb = r.s.sb;
   const uid = r.s.usuario.id;
+  // Regra do banco (ninguém verifica nem promove a si mesmo), dita com clareza antes de chegar lá.
+  if ((d.acao === 'verificar' || d.acao === 'papel') && d.voluntario === uid) {
+    return erro(409, d.acao === 'papel' ? 'Ninguém muda o próprio papel. Peça a outro admin.' : 'Ninguém verifica a si mesmo. Peça a outro moderador.');
+  }
 
   switch (d.acao) {
     case 'verificar': {

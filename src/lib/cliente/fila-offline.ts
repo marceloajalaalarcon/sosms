@@ -63,10 +63,21 @@ export async function removerDaFila(idCliente: string) {
 }
 
 let enviando = false;
+let novaTentativa: ReturnType<typeof setTimeout> | null = null;
 
-/** Tenta enviar tudo que está pendente. Precisa de um <div> para o Turnstile. */
-export async function processarFila(containerTurnstile: HTMLElement | null): Promise<void> {
-  if (enviando || !navigator.onLine || !containerTurnstile) return;
+/** Falha passageira: tenta de novo logo (5 s, 10 s, 20 s, até 30 s), sem esperar o ciclo de 30 s. */
+function agendarNovaTentativa(tentativas: number) {
+  if (novaTentativa) clearTimeout(novaTentativa);
+  const espera = Math.min(30000, 5000 * 2 ** Math.max(0, tentativas - 1));
+  novaTentativa = setTimeout(() => {
+    novaTentativa = null;
+    processarFila();
+  }, espera);
+}
+
+/** Tenta enviar tudo que está pendente. O widget anti-robô usa uma caixa fixa da página. */
+export async function processarFila(containerTurnstile?: HTMLElement | null): Promise<void> {
+  if (enviando || !navigator.onLine) return;
   enviando = true;
   try {
     const fila = await lerFila();
@@ -76,7 +87,8 @@ export async function processarFila(containerTurnstile: HTMLElement | null): Pro
       try {
         token = await obterTokenTurnstile(containerTurnstile);
       } catch {
-        await salvarItem(item.idCliente, { estado: 'pendente', ultimoErro: 'Sem conexão para a verificação anti-robô' });
+        await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: 'Sem conexão para a verificação anti-robô' });
+        agendarNovaTentativa(item.tentativas + 1);
         return;
       }
       const corpo = new FormData();
@@ -90,6 +102,7 @@ export async function processarFila(containerTurnstile: HTMLElement | null): Pro
       }
       if (!r) {
         await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: 'Sem conexão' });
+        agendarNovaTentativa(item.tentativas + 1);
         return;
       }
       const j = await r.json().catch(() => ({}));
@@ -99,6 +112,7 @@ export async function processarFila(containerTurnstile: HTMLElement | null): Pro
       } else if (r.status >= 500 || r.status === 429 || r.status === 403) {
         // erro nosso, limite ou anti-robô: tenta de novo depois
         await salvarItem(item.idCliente, { estado: 'pendente', tentativas: item.tentativas + 1, ultimoErro: j.erro ?? 'Tentando de novo' });
+        agendarNovaTentativa(item.tentativas + 1);
         return;
       } else {
         await salvarItem(item.idCliente, { estado: 'recusado', ultimoErro: j.erro ?? 'Pedido recusado' });

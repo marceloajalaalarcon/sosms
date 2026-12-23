@@ -7,6 +7,7 @@ import { CIDADES_MS, EMERGENCIA, LISTA_TIPOS, REGIAO, TIPOS_AJUDA, VULNERAVEIS, 
 import { normalizarTelefone } from '@/lib/shared/validacao';
 import { enfileirar, lerFila, novoToken, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
 import { comprimirFoto } from '@/lib/cliente/imagem';
+import { carregarTurnstile } from '@/lib/cliente/turnstile';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { Icone, IconeTipo } from './Icone';
 
@@ -42,7 +43,6 @@ export function AssistentePedido() {
   const [idEnviado, setIdEnviado] = useState<string | null>(null);
   const [item, setItem] = useState<ItemFila | null>(null);
   const [erroForm, setErroForm] = useState<string | null>(null);
-  const turnstile = useRef<HTMLDivElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
 
   const muda = <K extends keyof Estado>(k: K, v: Estado[K]) => setE((s) => ({ ...s, [k]: v }));
@@ -63,6 +63,11 @@ export function AssistentePedido() {
   };
 
   useEffect(() => titulo.current?.focus(), [passo]);
+
+  // Baixa o script anti-robô enquanto a pessoa preenche: no "Enviar" ele já está pronto.
+  useEffect(() => {
+    carregarTurnstile().catch(() => {});
+  }, []);
 
   // Acompanha o estado do pedido na fila depois de enviar
   useEffect(() => {
@@ -150,7 +155,7 @@ export function AssistentePedido() {
       },
     });
     setIdEnviado(idCliente);
-    processarFila(turnstile.current);
+    processarFila(); // caixa anti-robô fixa: a <div> desta tela some com a troca de tela
   };
 
   // ---------- Tela final ----------
@@ -159,7 +164,6 @@ export function AssistentePedido() {
     const recusado = item?.estado === 'recusado';
     return (
       <section className="passo" aria-live="polite">
-        <div ref={turnstile} />
         {enviado ? (
           <>
             <h1 ref={titulo} tabIndex={-1} className="titulo-estado ok-cor"><Icone nome="checkCirculo" tamanho={30} />Pedido ENVIADO</h1>
@@ -188,7 +192,7 @@ export function AssistentePedido() {
                 : 'Enviando… se a internet estiver fraca, pode demorar.'}{' '}
               {item?.ultimoErro && <span>({item.ultimoErro})</span>}
             </div>
-            <button className="botao botao-largo" onClick={() => processarFila(turnstile.current)}>Tentar enviar agora</button>
+            <button className="botao botao-largo" onClick={() => processarFila()}>Tentar enviar agora</button>
           </>
         )}
         <div className="info">Perigo de vida AGORA? Ligue <a href={`tel:${EMERGENCIA.bombeiros}`}><b>193</b></a> (Bombeiros) ou <a href={`tel:${EMERGENCIA.defesaCivil}`}><b>199</b></a> (Defesa Civil).</div>
@@ -341,7 +345,6 @@ export function AssistentePedido() {
             <input type="checkbox" checked={e.consentimento} onChange={(x) => muda('consentimento', x.target.checked)} style={{ width: 32, height: 32 }} />
             Entendi e quero enviar meu pedido
           </label>
-          <div ref={turnstile} />
         </>
       )}
 
