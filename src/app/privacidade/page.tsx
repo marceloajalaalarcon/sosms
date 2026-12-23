@@ -3,13 +3,13 @@ import Link from 'next/link';
 export const metadata = { title: 'Privacidade · SOS Enchente MS' };
 
 export default function Privacidade() {
-  const nome = process.env.NEXT_PUBLIC_CONTROLADOR_NOME ?? '(responsável não configurado)';
-  const email = process.env.NEXT_PUBLIC_CONTROLADOR_EMAIL ?? '';
+  const nome = process.env.NEXT_PUBLIC_CONTROLADOR_NOME?.trim() || '';
+  const email = process.env.NEXT_PUBLIC_CONTROLADOR_EMAIL?.trim() || '';
   return (
     <div className="pagina">
       <h1>Seus dados (LGPD)</h1>
       <div className="info">
-        <p><b>Quem cuida dos dados:</b> {nome}</p>
+        {nome && <p><b>Quem cuida dos dados:</b> {nome}</p>}
         {email && <p><b>Fale com o responsável:</b> <a href={`mailto:${email}`}>{email}</a></p>}
       </div>
       <h2>O que coletamos e por quê</h2>
