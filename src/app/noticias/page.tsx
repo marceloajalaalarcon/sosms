@@ -1,12 +1,14 @@
 import { ListaNoticias } from '@/components/ListaNoticias';
+import { Cabecalho } from '@/components/Cabecalho';
 
 export const metadata = { title: 'Avisos oficiais · SOS Enchente MS' };
 
 export default function Noticias() {
   return (
     <div className="pagina">
-      <h1>Avisos oficiais</h1>
-      <p className="pequeno">Só fonte oficial: Defesa Civil, prefeituras, governo do estado, Bombeiros, PRF e companhias de água/energia. Sem comentários, sem compartilhamento.</p>
+      <Cabecalho icone="jornal" kicker="Só fonte oficial" titulo="Avisos oficiais">
+        Defesa Civil, prefeituras, governo do estado, Bombeiros, PRF e companhias de água e energia. Sempre com hora e link da fonte.
+      </Cabecalho>
       <ListaNoticias />
     </div>
   );

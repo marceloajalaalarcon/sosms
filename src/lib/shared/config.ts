@@ -6,6 +6,10 @@ export const REGIAO = {
   zoomInicial: 5.6,
   // Caixa aceita para pedidos: MS com ~1° de folga (divisas com GO, MT, SP, PR, Paraguai e Bolívia).
   limites: { latMin: -26, latMax: -16, lngMin: -60, lngMax: -49 },
+  // Retângulo que envolve o MS (aprox. -58,2 a -50,9 de longitude; -24,1 a -17,1 de latitude).
+  enquadramento: [[-58.25, -24.15], [-50.85, -17.1]] as [[number, number], [number, number]],
+  // Até onde o mapa deixa arrastar: o estado e um pouco dos vizinhos, para dar contexto.
+  arrasteMaximo: [[-63.5, -28.5], [-45.5, -12.5]] as [[number, number], [number, number]],
 };
 
 export const TIPOS_AJUDA = {

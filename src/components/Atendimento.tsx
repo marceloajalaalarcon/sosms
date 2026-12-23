@@ -9,6 +9,7 @@ import { textoEspera } from '@/lib/shared/prioridade';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import type { Bloqueio } from './mapa/Mapa';
 import { Icone, IconeTipo } from './Icone';
+import { Bloco, Cabecalho, Emergencia } from './Cabecalho';
 
 type Detalhe = {
   id: string; tipo: TipoAjuda; pessoas: number; cidade: string; status: string; tem_vulneravel: boolean;
@@ -102,26 +103,38 @@ export function Atendimento({ id }: { id: string }) {
   // ---------- 1) aviso de segurança ----------
   if (!liberado) {
     return (
-      <div className="pagina">
-        <h1 className="titulo-estado espera-cor"><Icone nome="escudo" tamanho={30} />Antes de sair</h1>
-        <p>O site não manda ninguém para o perigo sem avisar. Confirme cada item:</p>
-        {CUIDADOS.map((c, i) => (
-          <label key={i} className="cartao camada-item" style={{ alignItems: 'flex-start' }}>
-            <input type="checkbox" checked={marcados[i]} onChange={(e) => setMarcados((m) => m.map((v, j) => (j === i ? e.target.checked : v)))} style={{ width: 28, height: 28, flex: 'none' }} />
-            <span>{c}</span>
-          </label>
-        ))}
+      <div className="pagina pagina-estreita">
+        <Cabecalho icone="escudo" cor="red" kicker="Segurança primeiro" titulo="Antes de sair">Confirme cada item. O site não manda ninguém para o perigo sem avisar.</Cabecalho>
+        <div className="checklist">
+          {CUIDADOS.map((c, i) => (
+            <label key={i}>
+              <input type="checkbox" checked={marcados[i]} onChange={(e) => setMarcados((m) => m.map((v, j) => (j === i ? e.target.checked : v)))} />
+              <span className="caixinha" aria-hidden="true">{marcados[i] && <Icone nome="check" tamanho={15} traco={3} />}</span>
+              <span>{c}</span>
+            </label>
+          ))}
+        </div>
         <button className="botao botao-verde botao-largo" disabled={!marcados.every(Boolean)} onClick={() => setLiberado(true)}>
-          Entendi — mostrar endereço e telefone
+          <Icone nome="olho" /> Entendi, mostrar endereço e telefone
         </button>
-        <p className="pequeno">Ao abrir, fica registrado que você viu estes dados (LGPD e segurança da vítima).</p>
-        <Link href="/ajudar">Voltar ao painel</Link>
+        <p className="pequeno" style={{ textAlign: 'center' }}>Ao abrir, fica registrado que você viu estes dados (LGPD e segurança da vítima).</p>
+        <Link href="/ajudar" className="botao botao-fraco botao-largo">Voltar ao painel</Link>
       </div>
     );
   }
 
-  if (erro) return <div className="pagina"><div className="alerta">{erro}</div><Link href="/ajudar" className="botao">Voltar ao painel</Link></div>;
-  if (!d) return <div className="pagina">Carregando…</div>;
+  if (erro)
+    return (
+      <div className="pagina pagina-estreita">
+        <div className="bloco estado-grande">
+          <span className="cabecalho-icone c-red" aria-hidden="true"><Icone nome="alerta" tamanho={28} /></span>
+          <h2>Não foi possível abrir</h2>
+          <p>{erro}</p>
+          <Link href="/ajudar" className="botao">Voltar ao painel</Link>
+        </div>
+      </div>
+    );
+  if (!d) return <div className="pagina"><p className="texto-suave">Carregando…</p></div>;
 
   const decorrido = (agora - new Date(d.aceito_em).getTime()) / 60000;
   const restante = Math.max(0, (new Date(d.prazo_ate).getTime() - agora) / 60000);
@@ -130,56 +143,73 @@ export function Atendimento({ id }: { id: string }) {
 
   return (
     <div className="pagina">
-      <h1 className="com-icone"><IconeTipo tipo={d.tipo} tamanho={40} />{TIPOS_AJUDA[d.tipo].rotulo} · {d.pessoas} pessoa(s)</h1>
-      <div className="contador" aria-live="off"><Icone nome="relogio" tamanho={30} /> {textoEspera(decorrido)}</div>
-      <p className="pequeno" style={{ textAlign: 'center' }}>Prazo: {textoEspera(restante)} restantes. Se vencer, o pedido volta para a fila.</p>
+      <header className="cabecalho">
+        <IconeTipo tipo={d.tipo} tamanho={54} />
+        <div>
+          <div className="kicker">Atendimento em andamento</div>
+          <h1>{TIPOS_AJUDA[d.tipo].rotulo} · {d.pessoas} {d.pessoas === 1 ? 'pessoa' : 'pessoas'}</h1>
+          <p>{d.cidade}</p>
+        </div>
+      </header>
 
-      <div className="cartao">
-        {d.nome && <p><b>Nome:</b> {d.nome}</p>}
-        <p><b>Telefone:</b> {tel}</p>
-        <div className="grade-botoes">
+      <div className="cronometro" aria-live="off">
+        <Icone nome="relogio" tamanho={34} />
+        <div>
+          <b>{textoEspera(decorrido)}</b>
+          <small>desde que você aceitou · prazo: {textoEspera(restante)} restantes. Se vencer, o pedido volta para a fila.</small>
+        </div>
+      </div>
+
+      <Bloco titulo="Contato e local" icone="usuario">
+        <div className="dados">
+          {d.nome && <div className="dado"><span>Nome</span><b>{d.nome}</b></div>}
+          <div className="dado"><span>Telefone</span><b>{tel}</b></div>
+          {d.endereco && <div className="dado"><span>Endereço ou referência</span><b>{d.endereco}</b></div>}
+          <div className="dado"><span>Cidade</span><b>{d.cidade}</b></div>
+          {d.vulneraveis && <div className="dado destaque"><span>Atenção</span><b>{d.vulneraveis}</b></div>}
+        </div>
+        {d.descricao && <p className="texto-suave"><b>Recado:</b> {d.descricao}</p>}
+        <div className="acoes-grade">
           <a className="botao botao-azul" href={`tel:${tel}`}><Icone nome="telefone" /> Ligar</a>
           <a className="botao" href={`https://wa.me/55${tel}`} target="_blank" rel="noopener noreferrer"><Icone nome="mensagem" /> WhatsApp</a>
         </div>
-        {d.endereco && <p><b>Endereço/referência:</b> {d.endereco}</p>}
-        <p><b>Cidade:</b> {d.cidade}</p>
-        {d.vulneraveis && <p><b>Atenção:</b> {d.vulneraveis}</p>}
-        {d.descricao && <p><b>Recado:</b> {d.descricao}</p>}
         {d.tem_foto && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/api/voluntario/pedidos/${d.id}/foto`} alt="Foto enviada pela pessoa" style={{ width: '100%', borderRadius: 8, border: '2px solid #000' }} />
+          <img className="foto-pedido" src={`/api/voluntario/pedidos/${d.id}/foto`} alt="Foto enviada pela pessoa" />
         )}
-      </div>
+      </Bloco>
 
-      <h2>Como chegar</h2>
-      <div className="alerta">A rota é de carro e <b>não sabe onde está alagado</b>. Confira bloqueios e pergunte à pessoa pelo telefone.</div>
-      <div className="mapa-escolha"><MapaDinamico rota={rota?.geometria ?? null} destino={destino} bloqueios={bloqueios} camadasIniciais={{ pedidos: false, pontos: false }} /></div>
-      {rota && <p>{(rota.distanciaM / 1000).toFixed(1)} km · ~{Math.round(rota.duracaoS / 60)} min · fonte: {rota.fonte}</p>}
-      {bloqueios.length > 0 && (
-        <div className="alerta" role="alert">
-          <b className="com-icone"><Icone nome="proibido" tamanho={18} />Bloqueio oficial no caminho:</b>
-          <ul>{bloqueios.map((b) => <li key={b.id}>{b.rodovia} — {b.trecho} ({b.tipo.replace('_', ' ')}) · <a href={b.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a></li>)}</ul>
+      <Bloco titulo="Como chegar" icone="bussola" lado={rota ? `${(rota.distanciaM / 1000).toFixed(1)} km · ~${Math.round(rota.duracaoS / 60)} min` : undefined}>
+        <div className="alerta">A rota é de carro e <b>não sabe onde está alagado</b>. Confira os bloqueios e pergunte à pessoa pelo telefone.</div>
+        <div className="mapa-escolha"><MapaDinamico rota={rota?.geometria ?? null} destino={destino} bloqueios={bloqueios} camadasIniciais={{ pedidos: false, pontos: false }} /></div>
+        {rota && <p className="pequeno" style={{ marginTop: 8 }}>Fonte da rota: {rota.fonte}</p>}
+        {bloqueios.length > 0 && (
+          <div className="alerta" role="alert">
+            <b className="com-icone"><Icone nome="proibido" tamanho={18} />Bloqueio oficial no caminho:</b>
+            <ul>{bloqueios.map((b) => <li key={b.id}>{b.rodovia}, {b.trecho} ({b.tipo.replace('_', ' ')}) · <a href={b.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a></li>)}</ul>
+          </div>
+        )}
+        {avisoRota && <p className="info">{avisoRota}</p>}
+        <div className="acoes-grade">
+          <button className="botao botao-azul largo" onClick={tracarRota}><Icone nome="bussola" /> Traçar rota aqui</button>
+          <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Google Maps</a>
+          <a className="botao" href={`https://waze.com/ul?ll=${lat},${lng}&navigate=yes`} target="_blank" rel="noopener noreferrer">Waze</a>
+          <a className="botao largo" href={`geo:${lat},${lng}`}>Outro app de mapas</a>
         </div>
-      )}
-      {avisoRota && <p className="info">{avisoRota}</p>}
-      <div className="grade-botoes">
-        <button className="botao botao-azul" onClick={tracarRota}><Icone nome="bussola" /> Traçar rota aqui</button>
-        <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
-        <a className="botao" href={`https://waze.com/ul?ll=${lat},${lng}&navigate=yes`} target="_blank" rel="noopener noreferrer">Abrir no Waze</a>
-        <a className="botao" href={`geo:${lat},${lng}`}>Outro app de mapas</a>
-      </div>
+      </Bloco>
 
-      <h2>Entrega</h2>
-      <label className="campo" htmlFor="codigo">Código de 4 números que a pessoa vai te dizer</label>
-      <input id="codigo" className="entrada" inputMode="numeric" pattern="\d{4}" maxLength={4} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoComplete="off" />
-      {msg && <div className="info" role="status">{msg}</div>}
-      <div className="grade-botoes" style={{ marginTop: 10 }}>
-        <button className="botao botao-verde" disabled={ocupado || codigo.length !== 4} onClick={() => entregar(true)}><Icone nome="checkCirculo" /> Entreguei (com código)</button>
-        <button className="botao" disabled={ocupado} onClick={() => entregar(false)}>Entreguei, sem código</button>
-        <button className="botao" disabled={ocupado} onClick={() => acao('estender')}><Icone nome="relogio" /> Ainda estou indo (+1 h)</button>
-        <button className="botao botao-fraco" disabled={ocupado} onClick={() => acao('desistir')}>Não consigo ir (devolver)</button>
-      </div>
-      <div className="info">Emergência: <a href={`tel:${EMERGENCIA.bombeiros}`}>193 Bombeiros</a> · <a href={`tel:${EMERGENCIA.defesaCivil}`}>199 Defesa Civil</a> · <a href={`tel:${EMERGENCIA.samu}`}>192 SAMU</a></div>
+      <Bloco titulo="Entrega" icone="checkCirculo">
+        <label className="campo" htmlFor="codigo" style={{ marginTop: 0 }}>Código de 4 números que a pessoa vai te dizer</label>
+        <input id="codigo" className="entrada" inputMode="numeric" pattern="\d{4}" maxLength={4} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoComplete="off" style={{ letterSpacing: '0.4em', fontSize: 26, textAlign: 'center', fontWeight: 900 }} />
+        {msg && <div className="info" role="status">{msg}</div>}
+        <div className="acoes-grade">
+          <button className="botao botao-verde largo" disabled={ocupado || codigo.length !== 4} onClick={() => entregar(true)}><Icone nome="checkCirculo" /> Entreguei (com código)</button>
+          <button className="botao" disabled={ocupado} onClick={() => entregar(false)}>Entreguei, sem código</button>
+          <button className="botao" disabled={ocupado} onClick={() => acao('estender')}><Icone nome="relogio" /> Ainda estou indo (+1 h)</button>
+          <button className="botao botao-fraco largo" disabled={ocupado} onClick={() => acao('desistir')}>Não consigo ir (devolver para a fila)</button>
+        </div>
+      </Bloco>
+      <Emergencia />
     </div>
   );
 }

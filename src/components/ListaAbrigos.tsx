@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { MapaDinamico } from './mapa/MapaDinamico';
 import { useDadosPublicos } from './useDadosPublicos';
 import { Icone } from './Icone';
+import { Bloco, Cabecalho } from './Cabecalho';
 
 const dataBR = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -19,37 +20,58 @@ export function ListaAbrigos() {
         <MapaDinamico abrigos={abrigos} pontos={pontos} bloqueios={d.bloqueios} camadasIniciais={{ pedidos: false }} />
       </div>
       <div className="pagina">
-        <h1>Abrigos e pontos de doação</h1>
+        <Cabecalho icone="casa" cor="green" kicker="Lugares seguros" titulo="Abrigos e pontos de doação">Confirme por telefone antes de ir: vagas e horários mudam rápido.</Cabecalho>
         {d.falhou && d.atualizadoEm && <div className="alerta">Sem atualização desde {dataBR(d.atualizadoEm)}.</div>}
-        <label className="campo" htmlFor="cid">Cidade</label>
-        <select id="cid" className="entrada" value={cidade} onChange={(e) => setCidade(e.target.value)}>
-          <option value="">Todas</option>
+        <label className="campo" htmlFor="cid">Filtrar por cidade</label>
+        <select id="cid" className="entrada" value={cidade} onChange={(e) => setCidade(e.target.value)} style={{ marginBottom: 14 }}>
+          <option value="">Todas as cidades</option>
           {cidades.map((c) => <option key={c}>{c}</option>)}
         </select>
 
-        <h2 className="com-icone"><span className="tipo-icone t-abrigo" style={{ width: 34, height: 34 }}><Icone nome="casa" tamanho={18} /></span>Abrigos ({abrigos.length})</h2>
-        {abrigos.length === 0 && <p>Nenhum abrigo cadastrado {cidade && 'nesta cidade'} ainda.</p>}
-        {abrigos.map((a) => (
-          <div key={a.id} className="cartao">
-            <b>{a.nome}</b> · {a.cidade}
-            <p>{a.endereco}</p>
-            {a.capacidade != null && <p>Vagas: <b>{Math.max(0, a.capacidade - (a.ocupacao ?? 0))}</b> de {a.capacidade}</p>}
-            {a.aceita.length > 0 && <p>Aceita: {a.aceita.join(', ')}</p>}
-            {a.contato_publico && <p>Contato oficial: <a href={`tel:${a.contato_publico.replace(/\D/g, '')}`}>{a.contato_publico}</a></p>}
-            <p className="pequeno">Atualizado em {dataBR(a.atualizado_em)}. Confirme por telefone antes de ir.</p>
-          </div>
-        ))}
+        <Bloco titulo="Abrigos" icone="casa" lado={`${abrigos.length}`}>
+          {abrigos.length === 0 && <div className="vazio">Nenhum abrigo cadastrado {cidade && 'nesta cidade'} ainda.</div>}
+          {abrigos.map((a) => {
+            const livres = a.capacidade != null ? Math.max(0, a.capacidade - (a.ocupacao ?? 0)) : null;
+            return (
+              <div key={a.id} className="local">
+                <span className="tipo-icone t-abrigo" style={{ width: 42, height: 42 }} aria-hidden="true"><Icone nome="casa" tamanho={21} /></span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <h3>{a.nome}</h3>
+                  <p>{a.endereco} · {a.cidade}</p>
+                  {a.capacidade != null && livres != null && (
+                    <>
+                      <div className={`vagas ${livres === 0 ? 'cheio' : ''}`} aria-hidden="true"><div style={{ width: `${Math.min(100, ((a.ocupacao ?? 0) / Math.max(1, a.capacidade)) * 100)}%` }} /></div>
+                      <p><b>{livres}</b> vagas livres de {a.capacidade}</p>
+                    </>
+                  )}
+                  {a.aceita.length > 0 && <div className="tags">{a.aceita.map((x) => <span key={x} className="tag">{x}</span>)}</div>}
+                  {a.contato_publico && <p className="com-icone" style={{ marginTop: 6 }}><Icone nome="telefone" tamanho={15} /><a href={`tel:${a.contato_publico.replace(/\D/g, '')}`}>{a.contato_publico}</a></p>}
+                  <p className="pequeno">Atualizado em {dataBR(a.atualizado_em)}</p>
+                </div>
+              </div>
+            );
+          })}
+        </Bloco>
 
-        <h2 className="com-icone"><span className="tipo-icone t-doacao" style={{ width: 34, height: 34 }}><Icone nome="pacote" tamanho={18} /></span>Pontos de doação ({pontos.length})</h2>
-        {pontos.map((p) => (
-          <div key={p.id} className="cartao">
-            <b>{p.nome}</b> · {p.cidade}
-            <p>{p.endereco}{p.horario ? ` · ${p.horario}` : ''}</p>
-            {p.precisa_agora.length > 0 && <p><b>Precisa agora:</b> {p.precisa_agora.join(', ')}</p>}
-            {p.aceita.length > 0 && <p>Recebe: {p.aceita.join(', ')}</p>}
-            <p className="pequeno">Atualizado em {dataBR(p.atualizado_em)}.</p>
-          </div>
-        ))}
+        <Bloco titulo="Pontos de doação" icone="pacote" lado={`${pontos.length}`}>
+          {pontos.length === 0 && <div className="vazio">Nenhum ponto de doação cadastrado {cidade && 'nesta cidade'} ainda.</div>}
+          {pontos.map((p) => (
+            <div key={p.id} className="local">
+              <span className="tipo-icone t-doacao" style={{ width: 42, height: 42 }} aria-hidden="true"><Icone nome="pacote" tamanho={21} /></span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <h3>{p.nome}</h3>
+                <p>{p.endereco} · {p.cidade}{p.horario ? ` · ${p.horario}` : ''}</p>
+                {(p.precisa_agora.length > 0 || p.aceita.length > 0) && (
+                  <div className="tags">
+                    {p.precisa_agora.map((x) => <span key={`u-${x}`} className="tag urgente">precisa: {x}</span>)}
+                    {p.aceita.filter((x) => !p.precisa_agora.includes(x)).map((x) => <span key={x} className="tag">{x}</span>)}
+                  </div>
+                )}
+                <p className="pequeno">Atualizado em {dataBR(p.atualizado_em)}</p>
+              </div>
+            </div>
+          ))}
+        </Bloco>
       </div>
     </div>
   );

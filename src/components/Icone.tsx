@@ -39,6 +39,7 @@ const P = {
   usuario: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
   bandeira: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
   sair: <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />,
+  externo: <><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>,
 } as const;
 
 export type NomeIcone = keyof typeof P;

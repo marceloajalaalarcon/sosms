@@ -52,53 +52,64 @@ export function Perfil() {
     router.replace('/entrar');
   };
 
-  if (!p) return <p>Carregando…</p>;
+  if (!p) return <p className="texto-suave">Carregando…</p>;
   const moderador = p.perfil.papel === 'moderador' || p.perfil.papel === 'admin';
+  const iniciais = (nome || p.email || '?').trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
 
   return (
     <>
-      <div className={p.perfil.verificado ? 'ok' : 'alerta'}>
-        {p.perfil.verificado ? 'Cadastro verificado. Você pode aceitar pedidos.' : 'Aguardando verificação: um moderador vai ligar no telefone informado.'}
-        <br /><span className="pequeno">Papel: {p.perfil.papel} · {p.email}</span>
-      </div>
-      <form onSubmit={salvar} className="cartao">
-        <label className="campo" htmlFor="n">Nome</label>
-        <input id="n" className="entrada" value={nome} onChange={(e) => setNome(e.target.value)} required minLength={2} maxLength={80} />
-        <label className="campo" htmlFor="c">Cidade</label>
-        <input id="c" className="entrada" list="cid" value={cidade} onChange={(e) => setCidade(e.target.value)} required />
-        <datalist id="cid">{CIDADES_MS.map((c) => <option key={c} value={c} />)}</datalist>
-        <label className="campo" htmlFor="t">Telefone com DDD</label>
-        <input id="t" className="entrada" type="tel" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} required placeholder="Fica criptografado" />
-        <button className="botao botao-azul botao-largo" style={{ marginTop: 12 }}>Salvar</button>
+      <section className="bloco">
+        <div className="linha-item" style={{ padding: 0 }}>
+          <span className="avatar">{iniciais}</span>
+          <div className="info-linha">
+            <b>{p.perfil.nome || 'Sem nome'}</b>
+            <small>{p.email} · {p.perfil.papel}</small>
+          </div>
+          <span className={`etiqueta ${p.perfil.verificado ? 'etiqueta-ok' : 'etiqueta-espera'}`}>{p.perfil.verificado ? 'verificado' : 'aguardando verificação'}</span>
+        </div>
+        {!p.perfil.verificado && <p className="pequeno" style={{ marginTop: 12 }}>Um moderador vai ligar no telefone informado. Só depois disso você aceita pedidos.</p>}
+      </section>
+
+      <form onSubmit={salvar} className="bloco">
+        <div className="bloco-topo"><h2><Icone nome="usuario" tamanho={19} />Dados de contato</h2></div>
+        <div className="grade-form">
+          <div><label className="campo" htmlFor="n">Nome</label><input id="n" className="entrada" value={nome} onChange={(e) => setNome(e.target.value)} required minLength={2} maxLength={80} /></div>
+          <div><label className="campo" htmlFor="c">Cidade</label><input id="c" className="entrada" list="cid" value={cidade} onChange={(e) => setCidade(e.target.value)} required /></div>
+          <datalist id="cid">{CIDADES_MS.map((c) => <option key={c} value={c} />)}</datalist>
+          <div className="largo"><label className="campo" htmlFor="t">Telefone com DDD</label><input id="t" className="entrada" type="tel" inputMode="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} required placeholder="Fica criptografado" /></div>
+        </div>
+        <button className="botao botao-azul botao-largo" style={{ marginTop: 14 }}>Salvar</button>
       </form>
 
-      <div className="cartao">
-        <h2>2º fator (app autenticador)</h2>
-        <p className="pequeno">{moderador ? 'OBRIGATÓRIO para moderador e admin: sem ele o painel de moderação não abre.' : 'Recomendado para todos.'}</p>
-        {mfa?.aal === 'aal2' && <p className="com-icone"><Icone nome="checkCirculo" tamanho={18} />Ativo nesta sessão.</p>}
-        {mfa && mfa.aal !== 'aal2' && !mfa.factorId && !mfa.qr && <button className="botao" onClick={iniciarMfa}>Ativar 2º fator</button>}
+      <section className="bloco">
+        <div className="bloco-topo">
+          <h2><Icone nome="escudo" tamanho={19} />2º fator</h2>
+          <span className={`etiqueta ${mfa?.aal === 'aal2' ? 'etiqueta-ok' : moderador ? 'etiqueta-espera' : ''}`}>{mfa?.aal === 'aal2' ? 'ativo nesta sessão' : moderador ? 'obrigatório' : 'recomendado'}</span>
+        </div>
+        <p className="texto-suave">Código de 6 números de um app autenticador (Google Authenticator, Microsoft Authenticator, Aegis, 2FAS).{moderador && ' Sem ele, a moderação não abre.'}</p>
+        {mfa && mfa.aal !== 'aal2' && !mfa.factorId && !mfa.qr && <button className="botao botao-azul" onClick={iniciarMfa}><Icone nome="escudo" /> Ativar 2º fator</button>}
         {mfa?.qr && (
-          <>
+          <div style={{ textAlign: 'center' }}>
             {/* QR em SVG gerado pelo Supabase (data: URI) */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={mfa.qr} alt="QR code para o app autenticador" style={{ width: 220, height: 220, background: '#fff' }} />
-            <p className="pequeno">Ou digite: <code>{mfa.segredo}</code></p>
-          </>
+            <img src={mfa.qr} alt="QR code para o app autenticador" style={{ width: 210, height: 210, background: '#fff', borderRadius: 16, padding: 8 }} />
+            <p className="pequeno">Ou digite no app: <code>{mfa.segredo}</code></p>
+          </div>
         )}
         {mfa?.factorId && mfa.aal !== 'aal2' && (
           <>
             <label className="campo" htmlFor="m">Código de 6 números do app</label>
-            <input id="m" className="entrada" inputMode="numeric" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} />
-            <button className="botao botao-verde botao-largo" style={{ marginTop: 8 }} onClick={verificarMfa} disabled={codigo.length !== 6}>Confirmar</button>
+            <input id="m" className="entrada" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} style={{ letterSpacing: '0.3em', fontSize: 22, textAlign: 'center' }} />
+            <button className="botao botao-verde botao-largo" style={{ marginTop: 10 }} onClick={verificarMfa} disabled={codigo.length !== 6}>Confirmar</button>
           </>
         )}
-      </div>
+      </section>
 
       {msg && <div className="info" role="status">{msg}</div>}
-      <div className="grade-botoes">
-        <Link href="/ajudar" className="botao">Ir ao painel</Link>
-        {moderador && <Link href="/moderacao" className="botao">Moderação</Link>}
-        <button className="botao botao-fraco" onClick={sair}>Sair</button>
+      <div className="acoes-grade">
+        <Link href="/ajudar" className="botao botao-verde"><Icone nome="painel" /> Ir ao painel</Link>
+        {moderador && <Link href="/moderacao" className="botao"><Icone nome="escudo" /> Moderação</Link>}
+        <button className="botao botao-fraco" onClick={sair}><Icone nome="sair" /> Sair</button>
       </div>
     </>
   );

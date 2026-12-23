@@ -46,6 +46,12 @@ function horaGoes(): { iso: string; rotulo: string } {
   return { iso: t.toISOString().slice(0, 19) + 'Z', rotulo: t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
 }
 
+/** Margens para o MS não ficar embaixo da faixa de avisos, das camadas ou do painel. */
+function paddingMS() {
+  const pc = typeof window !== 'undefined' && window.innerWidth > 860;
+  return pc ? { top: 70, bottom: 30, left: 30, right: 100 } : { top: 56, bottom: 36, left: 16, right: 76 };
+}
+
 function geojsonPedidos(pedidos: PedidoMapa[], agora: number): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
@@ -107,8 +113,10 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     const m = new maplibregl.Map({
       container: caixa.current,
       style: ESTILO,
-      center: REGIAO.centro,
-      zoom: REGIAO.zoomInicial,
+      bounds: REGIAO.enquadramento,
+      fitBoundsOptions: { padding: paddingMS() },
+      maxBounds: REGIAO.arrasteMaximo,
+      minZoom: 4,
       attributionControl: { compact: true },
       maxPitch: 0,
       dragRotate: false,
@@ -121,6 +129,16 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
 
     m.on('load', () => {
       const primeiroRotulo = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+
+      // Divisas estaduais em destaque (dados OpenStreetMap do próprio mapa base), para o MS aparecer recortado.
+      if (m.getSource('openmaptiles')) {
+        m.addLayer({
+          id: 'divisas', type: 'line', source: 'openmaptiles', 'source-layer': 'boundary',
+          filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
+          paint: { 'line-color': '#008f8c', 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.5, 8, 3, 12, 4] },
+          layout: { 'line-join': 'round' },
+        }, primeiroRotulo);
+      }
 
       // Satélite (Esri World Imagery): NÃO é ao vivo.
       m.addSource('satelite', {
@@ -377,6 +395,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
 
   const alternar = (k: keyof Camadas) =>
     setCamadas((c) => (k === 'abrigos' ? { ...c, abrigos: !c.abrigos, pontos: !c.abrigos } : { ...c, [k]: !c[k] }));
+  const verMS = () => mapa.current?.fitBounds(REGIAO.enquadramento, { padding: paddingMS(), duration: 900 });
   const BOTOES: { k: keyof Camadas; rotulo: string; icone: NomeIcone }[] = [
     { k: 'pedidos', rotulo: 'Pedidos', icone: 'pino' },
     { k: 'abrigos', rotulo: 'Abrigos', icone: 'casa' },
@@ -396,6 +415,10 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
               {b.rotulo}
             </button>
           ))}
+          <button type="button" className="camada" onClick={verMS} title="Voltar a ver o Mato Grosso do Sul inteiro">
+            <Icone nome="mapa" tamanho={20} traco={2.1} />
+            Ver MS
+          </button>
         </div>
       )}
       {camadas.satelite && (

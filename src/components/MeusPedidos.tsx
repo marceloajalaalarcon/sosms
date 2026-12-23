@@ -48,32 +48,47 @@ function Cartao({ p, aoMudar }: { p: MeuPedido; aoMudar: () => void }) {
   const codigo = st?.codigo ?? p.codigo;
   const venceEm = st ? Math.max(0, Math.round((new Date(st.expira_em).getTime() - Date.now()) / 3600000)) : null;
 
+  const etapa = !status ? 0 : status === 'aberto' || status === 'expirado' ? 1 : status === 'em_atendimento' ? 2 : 3;
+  const ativo = status && ['aberto', 'em_atendimento', 'aguardando_confirmacao'].includes(status);
+
   return (
-    <div className="cartao">
-      <h2 className="com-icone"><IconeTipo tipo={tipo} tamanho={36} />{TIPOS_AJUDA[tipo]?.rotulo ?? 'Pedido'}</h2>
-      <p><b>{status ? STATUS_PEDIDO[status] : 'Carregando…'}</b>{st?.cidade ? ` · ${st.cidade}` : ''}</p>
-      {status === 'aberto' && venceEm != null && <p className="pequeno">Vence em cerca de {venceEm} h.</p>}
+    <section className="bloco">
+      <div className="bloco-topo">
+        <h2><IconeTipo tipo={tipo} tamanho={38} />{TIPOS_AJUDA[tipo]?.rotulo ?? 'Pedido'}</h2>
+        <span className="pequeno">{st?.cidade ?? ''}</span>
+      </div>
+
+      <div className="passos-status" aria-label={`Situação: ${status ? STATUS_PEDIDO[status] : 'carregando'}`}>
+        {['Enviado', 'Alguém indo', 'Entregue'].map((rotulo, i) => (
+          <div key={rotulo} className={`passo-status ${etapa > i ? 'feito' : ''} ${etapa === i + 1 && status !== 'concluido' ? 'atual' : ''}`}>
+            <i>{etapa > i ? <Icone nome="check" tamanho={15} traco={3} /> : i + 1}</i>
+            {rotulo}
+          </div>
+        ))}
+      </div>
+
+      <p><b>{status ? STATUS_PEDIDO[status] : 'Carregando…'}</b>{status === 'aberto' && venceEm != null ? <span className="pequeno"> · vence em cerca de {venceEm} h</span> : null}</p>
       {status === 'em_atendimento' && <div className="ok">Um voluntário aceitou e está a caminho. Fique perto do telefone.</div>}
-      {codigo && status && ['aberto', 'em_atendimento', 'aguardando_confirmacao'].includes(status) && (
-        <>
-          <p><b>Seu código.</b> Diga ao voluntário SÓ depois de receber a ajuda:</p>
-          <div className="codigo-grande">{codigo}</div>
-        </>
+      {codigo && ativo && (
+        <div className="codigo-caixa" aria-label={`Seu código: ${codigo.split('').join(' ')}`}>
+          <small>Seu código. Diga ao voluntário SÓ depois de receber a ajuda.</small>
+          <b>{codigo}</b>
+        </div>
       )}
       {msg && <div className="info" role="status">{msg}</div>}
-      <div className="grade-botoes" style={{ marginTop: 12 }}>
-        {(status === 'aberto' || status === 'expirado') && <button className="botao botao-azul" disabled={ocupado} onClick={() => acao('renovar')}><Icone nome="relogio" /> Ainda preciso (renovar)</button>}
+      <div className="acoes-grade">
+        {(status === 'aberto' || status === 'expirado') && <button className="botao botao-azul" disabled={ocupado} onClick={() => acao('renovar')}><Icone nome="relogio" /> Ainda preciso</button>}
         {(status === 'em_atendimento' || status === 'aguardando_confirmacao') && <button className="botao botao-verde" disabled={ocupado} onClick={() => acao('recebi')}><Icone nome="checkCirculo" /> Recebi a ajuda</button>}
         {status && ['aberto', 'em_atendimento', 'aguardando_confirmacao', 'expirado'].includes(status) && (
           <button className="botao" disabled={ocupado} onClick={() => acao('cancelar')}>Não preciso mais</button>
         )}
         {!confirmarApagar ? (
-          <button className="botao botao-fraco" disabled={ocupado} onClick={() => setConfirmarApagar(true)}><Icone nome="lixeira" /> Apagar meus dados</button>
+          <button className="botao botao-fraco largo" disabled={ocupado} onClick={() => setConfirmarApagar(true)}><Icone nome="lixeira" /> Apagar meus dados</button>
         ) : (
-          <button className="botao botao-sos" disabled={ocupado} onClick={() => acao('apagar')}>Confirmar: apagar tudo agora</button>
+          <button className="botao botao-sos largo" disabled={ocupado} onClick={() => acao('apagar')}>Confirmar: apagar tudo agora</button>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -84,12 +99,14 @@ export function MeusPedidos() {
   }, []);
   useEffect(carregar, [carregar]);
 
-  if (!lista) return <p>Carregando…</p>;
+  if (!lista) return <p className="texto-suave">Carregando…</p>;
   if (!lista.length)
     return (
-      <div className="info">
-        Nenhum pedido feito neste celular. <Link href="/pedir">Pedir ajuda</Link>
-        <p className="pequeno">O acompanhamento fica guardado só neste aparelho. Se trocou de celular, faça um novo pedido.</p>
+      <div className="bloco estado-grande">
+        <span className="cabecalho-icone c-navy" aria-hidden="true"><Icone nome="pino" tamanho={28} /></span>
+        <h2>Nenhum pedido neste celular</h2>
+        <p>O acompanhamento fica guardado só no aparelho usado para pedir. Se trocou de celular, faça um novo pedido.</p>
+        <Link href="/pedir" className="botao botao-sos"><Icone nome="boia" /> Pedir ajuda</Link>
       </div>
     );
   return (

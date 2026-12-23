@@ -33,7 +33,8 @@
   "chip-azul": "#0b2b3a",
   "azul-ink": "#6fd0f0",
   "chip-roxo": "#241a45",
-  "roxo-ink": "#b9a5ff"
+  "roxo-ink": "#b9a5ff",
+  "btn-azul": "#2577b3"
  },
  "pairs": [
   [
@@ -135,6 +136,15 @@
   [
    "roxo-ink",
    "chip-roxo"
+  ],
+  [
+   "on-accent",
+   "btn-azul"
+  ],
+  [
+   "btn-azul",
+   "panel",
+   "ui"
   ]
  ],
  "font": {
