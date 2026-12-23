@@ -40,12 +40,15 @@ export async function POST(req: NextRequest) {
   }
 
   if (d.modo === 'cadastro') {
-    const { error } = await sb.auth.signUp({
+    const { data, error } = await sb.auth.signUp({
       email: d.email,
       password: d.senha,
       options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar` },
     });
     if (error) logErro('cadastro', error);
+    // Com "Confirm email" desligado no Supabase, a conta já nasce com sessão (cookie httpOnly gravado acima).
+    // Continua sem acesso a dados de vítimas até um moderador verificar o voluntário.
+    if (!error && data.session) return NextResponse.json({ ok: true, entrou: true });
     return NextResponse.json({ ok: true, mensagem: 'Se o cadastro for possível, você receberá um e-mail para confirmar.' });
   }
 

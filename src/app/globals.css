@@ -488,3 +488,8 @@ h1.com-icone, h2.com-icone, h3.com-icone, p.com-icone, b.com-icone { display: fl
 @media (prefers-color-scheme: dark) { :root { --btn-azul: #2577b3; } }
 .botao-azul { background: var(--btn-azul); border-color: var(--btn-azul); }
 .segmentado button[aria-pressed='true'], .modo [aria-current='page'], .aba[aria-selected='true'] { background: var(--btn-azul); border-color: var(--btn-azul); }
+
+/* Aviso do botão "onde estou" */
+.aviso-local { display: flex; gap: 10px; align-items: flex-start; z-index: 8; border-color: var(--orange); }
+.aviso-local span { flex: 1; }
+.aviso-fechar { background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; min-width: 28px; min-height: 28px; }

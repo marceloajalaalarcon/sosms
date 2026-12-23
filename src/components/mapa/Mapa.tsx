@@ -46,6 +46,80 @@ function horaGoes(): { iso: string; rotulo: string } {
   return { iso: t.toISOString().slice(0, 19) + 'Z', rotulo: t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
 }
 
+const dentroDoMS = (lat: number, lng: number) =>
+  lat >= REGIAO.limites.latMin && lat <= REGIAO.limites.latMax && lng >= REGIAO.limites.lngMin && lng <= REGIAO.limites.lngMax;
+
+/**
+ * Botão "onde estou". O do MapLibre fica desativado PARA SEMPRE depois de uma recusa
+ * (ícone riscado, sem clique). Este deixa tentar de novo e diz o motivo do erro.
+ * A posição fica só no navegador: não é enviada a lugar nenhum.
+ */
+function controleOndeEstou(m: maplibregl.Map, avisar: (t: string | null) => void): maplibregl.IControl {
+  const botao = document.createElement('button');
+  botao.type = 'button';
+  botao.className = 'maplibregl-ctrl-geolocate';
+  botao.title = 'Mostrar onde estou';
+  botao.setAttribute('aria-label', 'Mostrar onde estou');
+  const icone = document.createElement('span');
+  icone.className = 'maplibregl-ctrl-icon';
+  icone.setAttribute('aria-hidden', 'true');
+  botao.appendChild(icone);
+  let ponto: maplibregl.Marker | null = null;
+  const estado = (c?: string) => {
+    botao.classList.remove('maplibregl-ctrl-geolocate-waiting', 'maplibregl-ctrl-geolocate-active', 'maplibregl-ctrl-geolocate-active-error');
+    if (c) botao.classList.add(`maplibregl-ctrl-geolocate-${c}`);
+  };
+  const achou = (p: GeolocationPosition) => {
+    const { latitude, longitude } = p.coords;
+    if (!dentroDoMS(latitude, longitude)) {
+      estado('active-error');
+      avisar('Sua localização veio de fora do Mato Grosso do Sul. No computador ela costuma ser imprecisa (vem da internet, não do GPS).');
+      return;
+    }
+    estado('active');
+    avisar(null);
+    const el = document.createElement('div');
+    el.className = 'maplibregl-user-location-dot';
+    ponto?.remove();
+    ponto = new maplibregl.Marker({ element: el }).setLngLat([longitude, latitude]).addTo(m);
+    m.flyTo({ center: [longitude, latitude], zoom: Math.max(m.getZoom(), 13) });
+  };
+  const falhou = (err: GeolocationPositionError, tentouPreciso: boolean) => {
+    if (tentouPreciso && err.code !== err.PERMISSION_DENIED) {
+      navigator.geolocation.getCurrentPosition(achou, (e) => falhou(e, false), { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+      return;
+    }
+    estado('active-error');
+    avisar(
+      err.code === err.PERMISSION_DENIED
+        ? 'A localização está bloqueada. Toque no cadeado ao lado do endereço do site e libere “Localização”. No computador, confira também se a localização do Windows/Mac está ligada.'
+        : 'Não consegui achar sua localização agora. Tente de novo em alguns segundos.',
+    );
+  };
+  botao.addEventListener('click', () => {
+    if (!('geolocation' in navigator) || !window.isSecureContext) {
+      estado('active-error');
+      avisar('Este navegador não libera a localização nesta página (precisa abrir pelo endereço https).');
+      return;
+    }
+    estado('waiting');
+    navigator.geolocation.getCurrentPosition(achou, (e) => falhou(e, true), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+  let caixa: HTMLDivElement | null = null;
+  return {
+    onAdd: () => {
+      caixa = document.createElement('div');
+      caixa.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+      caixa.appendChild(botao);
+      return caixa;
+    },
+    onRemove: () => {
+      ponto?.remove();
+      caixa?.remove();
+    },
+  };
+}
+
 /** Margens para o MS não ficar embaixo da faixa de avisos, das camadas ou do painel. */
 function paddingMS() {
   const pc = typeof window !== 'undefined' && window.innerWidth > 860;
@@ -107,6 +181,13 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     voarPara: (lng, lat, zoom = 14) => mapa.current?.flyTo({ center: [lng, lat], zoom, speed: 1.6 }),
   }));
 
+  const [avisoLocal, setAvisoLocal] = useState<string | null>(null);
+  useEffect(() => {
+    if (!avisoLocal) return;
+    const t = setTimeout(() => setAvisoLocal(null), 12000);
+    return () => clearTimeout(t);
+  }, [avisoLocal]);
+
   // ---------- criação do mapa (1 vez) ----------
   useEffect(() => {
     if (!caixa.current) return;
@@ -125,7 +206,7 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     mapa.current = m;
     m.touchZoomRotate.disableRotation();
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    m.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), 'top-right');
+    m.addControl(controleOndeEstou(m, setAvisoLocal), 'top-right');
 
     m.on('load', () => {
       const primeiroRotulo = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
@@ -418,6 +499,14 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
           <button type="button" className="camada" onClick={verMS} title="Voltar a ver o Mato Grosso do Sul inteiro">
             <Icone nome="mapa" tamanho={20} traco={2.1} />
             Ver MS
+          </button>
+        </div>
+      )}
+      {avisoLocal && (
+        <div className="aviso-mapa aviso-local" role="status">
+          <span>{avisoLocal}</span>
+          <button type="button" className="aviso-fechar" aria-label="Fechar aviso" onClick={() => setAvisoLocal(null)}>
+            <Icone nome="x" tamanho={16} />
           </button>
         </div>
       )}

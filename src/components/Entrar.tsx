@@ -25,10 +25,11 @@ export function Entrar() {
       setOcupado(false);
       return setMsg('Não foi possível fazer a verificação anti-robô. Confira a internet.');
     }
-    const r = await postar<{ mensagem?: string }>('/api/auth/entrar', { modo, email, senha: modo === 'link' ? undefined : senha, turnstile });
+    const r = await postar<{ mensagem?: string; entrou?: boolean }>('/api/auth/entrar', { modo, email, senha: modo === 'link' ? undefined : senha, turnstile });
     setOcupado(false);
     if (!r.ok) return setMsg(r.erro);
     if (modo === 'senha') return router.push('/ajudar');
+    if (modo === 'cadastro' && r.entrou) return router.push('/perfil');
     setMsg(r.mensagem ?? 'Confira seu e-mail.');
   };
 
