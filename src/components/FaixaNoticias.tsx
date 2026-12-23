@@ -1,0 +1,63 @@
+'use client';
+// Faixa fina de avisos OFICIAIS. Some no fluxo de pedir ajuda e no painel (lá vira coluna).
+// Público: busca leve a cada 60 s numa rota com cache de CDN (não abre conexão Realtime,
+// para não gastar a cota de 200 conexões simultâneas do plano grátis).
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useNoticias, horaCurta } from './useNoticias';
+
+const ESCONDER_POR_MS = 60 * 60 * 1000;
+
+export function FaixaNoticias() {
+  const caminho = usePathname();
+  const oculta = caminho.startsWith('/pedir') || caminho.startsWith('/ajudar') || caminho.startsWith('/moderacao') || caminho.startsWith('/noticias');
+  const { noticias, ultimaAtualizacao, falhou } = useNoticias(!oculta);
+  const [indice, setIndice] = useState(0);
+  const [fechada, setFechada] = useState(true);
+  const [parada, setParada] = useState(false);
+
+  useEffect(() => {
+    const ate = Number(localStorage.getItem('sos-faixa-fechada-ate') ?? 0);
+    setFechada(Date.now() < ate);
+    setParada(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, []);
+
+  useEffect(() => {
+    if (parada || noticias.length < 2) return;
+    const t = setInterval(() => setIndice((i) => (i + 1) % noticias.length), 8000);
+    return () => clearInterval(t);
+  }, [parada, noticias.length]);
+
+  if (oculta || fechada) return null;
+  const n = noticias[indice % Math.max(1, noticias.length)];
+
+  return (
+    <div className="faixa" role="region" aria-label="Avisos oficiais" aria-live={parada ? 'off' : 'polite'}>
+      <Link href="/noticias" className="faixa-texto">
+        {n ? (
+          <>
+            <b>{horaCurta(n.publicada_em)}</b> · {n.cidade} · <b>{n.fonte_nome}</b>: {n.titulo}
+          </>
+        ) : (
+          <>Nenhum aviso oficial no momento.</>
+        )}
+        {falhou && ultimaAtualizacao && <span className="faixa-atraso"> · sem atualização desde {horaCurta(ultimaAtualizacao)}</span>}
+      </Link>
+      {parada && noticias.length > 1 && (
+        <button type="button" className="faixa-botao" aria-label="Próximo aviso" onClick={() => setIndice((i) => (i + 1) % noticias.length)}>›</button>
+      )}
+      <button
+        type="button"
+        className="faixa-botao"
+        aria-label="Esconder avisos por 1 hora"
+        onClick={() => {
+          localStorage.setItem('sos-faixa-fechada-ate', String(Date.now() + ESCONDER_POR_MS));
+          setFechada(true);
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  );
+}

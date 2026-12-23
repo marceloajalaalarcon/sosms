@@ -1,0 +1,413 @@
+'use client';
+// Mapa MapLibre + OpenFreeMap (gratuito, sem chave). Agrupamento (cluster) no
+// celular/navegador e o "alerta que cresce": raio, cor e velocidade do pulso
+// saem de lib/shared/prioridade.ts e são recalculados a cada 30 s.
+import 'maplibre-gl/dist/maplibre-gl.css';
+import * as maplibregl from 'maplibre-gl';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { REGIAO, TIPOS_AJUDA, STATUS_PEDIDO } from '@/lib/shared/config';
+import { corMarcador, minutosEsperando, nivelAlerta, raioMarcador, textoEspera, type PedidoMapa } from '@/lib/shared/prioridade';
+
+export type Abrigo = { id: string; nome: string; cidade: string; endereco: string; lat: number; lng: number; capacidade?: number | null; ocupacao?: number | null; aceita: string[]; contato_publico?: string | null; atualizado_em: string };
+export type PontoDoacao = { id: string; nome: string; cidade: string; endereco: string; lat: number; lng: number; aceita: string[]; precisa_agora: string[]; horario?: string | null; atualizado_em: string };
+export type Bloqueio = { id: string; rodovia: string; trecho: string; tipo: string; cidade: string; lat: number; lng: number; fonte: string; fonte_link: string; atualizado_em: string };
+
+export type Camadas = { pedidos: boolean; abrigos: boolean; pontos: boolean; bloqueios: boolean; satelite: boolean; nuvens: boolean };
+export const CAMADAS_PADRAO: Camadas = { pedidos: true, abrigos: true, pontos: true, bloqueios: true, satelite: false, nuvens: false };
+
+export type MapaRef = { voarPara: (lng: number, lat: number, zoom?: number) => void };
+
+type Props = {
+  pedidos?: PedidoMapa[];
+  abrigos?: Abrigo[];
+  pontos?: PontoDoacao[];
+  bloqueios?: Bloqueio[];
+  camadasIniciais?: Partial<Camadas>;
+  selecionado?: string | null;
+  onSelecionar?: (id: string) => void;
+  rota?: { type: 'LineString'; coordinates: [number, number][] } | null;
+  destino?: [number, number] | null;
+  marcador?: [number, number] | null;
+  onClicarMapa?: (lngLat: [number, number]) => void;
+  mostrarControleCamadas?: boolean;
+  className?: string;
+};
+
+const ESTILO = 'https://tiles.openfreemap.org/styles/liberty';
+const FONTE_TEXTO = ['Noto Sans Bold'];
+
+maplibregl.setWorkerUrl('/vendor/maplibre-gl-worker.mjs');
+
+function horaGoes(): { iso: string; rotulo: string } {
+  // GOES gera imagem a cada 10 min; o GIBS publica com atraso (~30–60 min, não confirmado).
+  const t = new Date(Date.now() - 50 * 60000);
+  t.setUTCMinutes(Math.floor(t.getUTCMinutes() / 10) * 10, 0, 0);
+  return { iso: t.toISOString().slice(0, 19) + 'Z', rotulo: t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) };
+}
+
+function geojsonPedidos(pedidos: PedidoMapa[], agora: number): GeoJSON.FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: pedidos.map((p) => ({
+      type: 'Feature',
+      id: undefined,
+      geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      properties: {
+        id: p.id,
+        nivel: p.status === 'aberto' ? nivelAlerta(p, agora) : 0,
+        cor: corMarcador(p, agora),
+        raio: raioMarcador(p, agora),
+        pulso: p.status === 'aberto' && nivelAlerta(p, agora) >= 2 ? 1 : 0,
+      },
+    })),
+  };
+}
+
+function pontosGeo<T extends { id: string; lat: number; lng: number }>(lista: T[]): GeoJSON.FeatureCollection {
+  return { type: 'FeatureCollection', features: lista.map((x) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [x.lng, x.lat] }, properties: { id: x.id } })) };
+}
+
+/** Monta o balão com textContent: texto do banco NUNCA vira HTML (sem XSS). */
+function balao(linhas: (string | null | undefined)[], titulo: string): HTMLElement {
+  const div = document.createElement('div');
+  div.className = 'balao';
+  const h = document.createElement('strong');
+  h.textContent = titulo;
+  div.appendChild(h);
+  for (const l of linhas) {
+    if (!l) continue;
+    const p = document.createElement('p');
+    p.textContent = l;
+    div.appendChild(p);
+  }
+  return div;
+}
+
+const dataBR = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const mapa = useRef<maplibregl.Map | null>(null);
+  const pronto = useRef(false);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const [camadas, setCamadas] = useState<Camadas>({ ...CAMADAS_PADRAO, ...props.camadasIniciais });
+  const [dataSatelite, setDataSatelite] = useState<string | null>(null);
+  const [goes, setGoes] = useState(horaGoes());
+  const [carregado, setCarregado] = useState(false);
+  const [painelAberto, setPainelAberto] = useState(false);
+
+  useImperativeHandle(ref, () => ({
+    voarPara: (lng, lat, zoom = 14) => mapa.current?.flyTo({ center: [lng, lat], zoom, speed: 1.6 }),
+  }));
+
+  // ---------- criação do mapa (1 vez) ----------
+  useEffect(() => {
+    if (!caixa.current) return;
+    const m = new maplibregl.Map({
+      container: caixa.current,
+      style: ESTILO,
+      center: REGIAO.centro,
+      zoom: REGIAO.zoomInicial,
+      attributionControl: { compact: true },
+      maxPitch: 0,
+      dragRotate: false,
+      fadeDuration: 0,
+    });
+    mapa.current = m;
+    m.touchZoomRotate.disableRotation();
+    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    m.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), 'top-right');
+
+    m.on('load', () => {
+      const primeiroRotulo = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+
+      // Satélite (Esri World Imagery): NÃO é ao vivo.
+      m.addSource('satelite', {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: 'Imagem © Esri, Maxar, Earthstar Geographics — NÃO é ao vivo',
+      });
+      m.addLayer({ id: 'satelite', type: 'raster', source: 'satelite', layout: { visibility: 'none' } }, primeiroRotulo);
+
+      // Nuvens GOES-East (NASA GIBS, gratuito). Infravermelho = nuvem, não radar de chuva.
+      const g = horaGoes();
+      m.addSource('nuvens', {
+        type: 'raster',
+        tiles: [
+          `https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=GOES-East_ABI_Band13_Clean_Infrared&STYLES=&FORMAT=image/png&TRANSPARENT=true&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}&TIME=${g.iso}`,
+        ],
+        tileSize: 256,
+        maxzoom: 8,
+        attribution: 'Nuvens: NASA GIBS / NOAA GOES',
+      });
+      m.addLayer({ id: 'nuvens', type: 'raster', source: 'nuvens', paint: { 'raster-opacity': 0.55 }, layout: { visibility: 'none' } }, primeiroRotulo);
+
+      // Abrigos, pontos de doação e bloqueios
+      m.addSource('abrigos', { type: 'geojson', data: pontosGeo([]) });
+      m.addLayer({ id: 'abrigos', type: 'circle', source: 'abrigos', paint: { 'circle-radius': 9, 'circle-color': '#00a651', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+      m.addSource('pontos', { type: 'geojson', data: pontosGeo([]) });
+      m.addLayer({ id: 'pontos', type: 'circle', source: 'pontos', paint: { 'circle-radius': 8, 'circle-color': '#7b2cbf', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+      m.addSource('bloqueios', { type: 'geojson', data: pontosGeo([]) });
+      m.addLayer({ id: 'bloqueios', type: 'circle', source: 'bloqueios', paint: { 'circle-radius': 9, 'circle-color': '#111', 'circle-stroke-color': '#ffd400', 'circle-stroke-width': 4 } });
+
+      // Rota
+      m.addSource('rota', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      m.addLayer({ id: 'rota', type: 'line', source: 'rota', paint: { 'line-color': '#1e6bff', 'line-width': 6, 'line-opacity': 0.85 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+
+      // Pedidos com cluster. O círculo do grupo assume a cor do PIOR pedido dentro dele.
+      m.addSource('pedidos', {
+        type: 'geojson',
+        data: geojsonPedidos([], Date.now()),
+        cluster: true,
+        clusterRadius: 48,
+        clusterMaxZoom: 14,
+        clusterProperties: { nivelMax: ['max', ['get', 'nivel']] },
+      });
+      m.addLayer({
+        id: 'ped-grupo', type: 'circle', source: 'pedidos', filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': ['match', ['get', 'nivelMax'], 3, '#e00000', 2, '#ff7a00', 1, '#f5c400', '#1e6bff'],
+          'circle-radius': ['step', ['get', 'point_count'], 18, 10, 24, 50, 32],
+          'circle-stroke-color': '#fff', 'circle-stroke-width': 3,
+        },
+      });
+      m.addLayer({
+        id: 'ped-grupo-num', type: 'symbol', source: 'pedidos', filter: ['has', 'point_count'],
+        layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTE_TEXTO, 'text-size': 16, 'text-allow-overlap': true },
+        paint: { 'text-color': '#fff', 'text-halo-color': '#000', 'text-halo-width': 1 },
+      });
+      m.addLayer({
+        id: 'ped-halo', type: 'circle', source: 'pedidos', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'pulso'], 1]],
+        paint: { 'circle-color': ['get', 'cor'], 'circle-radius': ['get', 'raio'], 'circle-opacity': 0, 'circle-pitch-alignment': 'map' },
+      });
+      m.addLayer({
+        id: 'ped-ponto', type: 'circle', source: 'pedidos', filter: ['!', ['has', 'point_count']],
+        paint: { 'circle-color': ['get', 'cor'], 'circle-radius': ['get', 'raio'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
+      });
+      m.addLayer({
+        id: 'ped-selecionado', type: 'circle', source: 'pedidos', filter: ['==', ['get', 'id'], ''],
+        paint: { 'circle-color': 'rgba(0,0,0,0)', 'circle-radius': ['+', ['get', 'raio'], 6], 'circle-stroke-color': '#000', 'circle-stroke-width': 4 },
+      });
+
+      // Ponto escolhido pela vítima / destino do voluntário
+      m.addSource('marcador', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      m.addLayer({ id: 'marcador', type: 'circle', source: 'marcador', paint: { 'circle-radius': 12, 'circle-color': '#e00000', 'circle-stroke-color': '#fff', 'circle-stroke-width': 4 } });
+
+      // ---------- cliques ----------
+      m.on('click', 'ped-grupo', async (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        const z = await (m.getSource('pedidos') as maplibregl.GeoJSONSource).getClusterExpansionZoom(f.properties.cluster_id);
+        m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: z + 0.5 });
+      });
+      m.on('click', 'ped-ponto', (e) => {
+        const id = e.features?.[0]?.properties?.id as string | undefined;
+        if (!id) return;
+        const cb = propsRef.current.onSelecionar;
+        if (cb) return cb(id);
+        const p = propsRef.current.pedidos?.find((x) => x.id === id);
+        if (!p) return;
+        new maplibregl.Popup({ maxWidth: '280px' })
+          .setLngLat([p.lng, p.lat])
+          .setDOMContent(balao([
+            `${p.pessoas} pessoa(s) · ${p.cidade}`,
+            `Esperando há ${textoEspera(minutosEsperando(p))}`,
+            STATUS_PEDIDO[p.status],
+            'Local aproximado (deslocado 200–500 m para proteger a família).',
+          ], `${TIPOS_AJUDA[p.tipo].emoji} ${TIPOS_AJUDA[p.tipo].rotulo}`))
+          .addTo(m);
+      });
+      const abrirBalao = (camada: 'abrigos' | 'pontos' | 'bloqueios') =>
+        m.on('click', camada, (e) => {
+          const id = e.features?.[0]?.properties?.id;
+          const pr = propsRef.current;
+          let el: HTMLElement | null = null;
+          if (camada === 'abrigos') {
+            const a = pr.abrigos?.find((x) => x.id === id);
+            if (a) el = balao([a.endereco, a.cidade, a.capacidade != null ? `Vagas: ${Math.max(0, (a.capacidade ?? 0) - (a.ocupacao ?? 0))} de ${a.capacidade}` : null, a.aceita.length ? `Aceita: ${a.aceita.join(', ')}` : null, a.contato_publico ? `Contato oficial: ${a.contato_publico}` : null, `Atualizado: ${dataBR(a.atualizado_em)}`], `🏠 ${a.nome}`);
+          } else if (camada === 'pontos') {
+            const p = pr.pontos?.find((x) => x.id === id);
+            if (p) el = balao([p.endereco, p.cidade, p.precisa_agora.length ? `PRECISA AGORA: ${p.precisa_agora.join(', ')}` : null, p.aceita.length ? `Recebe: ${p.aceita.join(', ')}` : null, p.horario, `Atualizado: ${dataBR(p.atualizado_em)}`], `📦 ${p.nome}`);
+          } else {
+            const b = pr.bloqueios?.find((x) => x.id === id);
+            if (b) el = balao([b.trecho, b.tipo.replace('_', ' '), `Fonte oficial · ${dataBR(b.atualizado_em)}`], `⛔ ${b.rodovia}`);
+          }
+          if (el) new maplibregl.Popup({ maxWidth: '300px' }).setLngLat(e.lngLat).setDOMContent(el).addTo(m);
+        });
+      abrirBalao('abrigos');
+      abrirBalao('pontos');
+      abrirBalao('bloqueios');
+      for (const c of ['ped-grupo', 'ped-ponto', 'abrigos', 'pontos', 'bloqueios']) {
+        m.on('mouseenter', c, () => (m.getCanvas().style.cursor = 'pointer'));
+        m.on('mouseleave', c, () => (m.getCanvas().style.cursor = ''));
+      }
+      m.on('click', (e) => {
+        const cb = propsRef.current.onClicarMapa;
+        if (cb) cb([e.lngLat.lng, e.lngLat.lat]);
+      });
+
+      pronto.current = true;
+      setCarregado(true);
+    });
+
+    return () => {
+      pronto.current = false;
+      m.remove();
+      mapa.current = null;
+    };
+  }, []);
+
+  // ---------- dados ----------
+  const { pedidos, abrigos, pontos, bloqueios, rota, destino, marcador, selecionado } = props;
+
+  useEffect(() => {
+    if (!carregado) return;
+    const m = mapa.current!;
+    const desenhar = () => (m.getSource('pedidos') as maplibregl.GeoJSONSource)?.setData(geojsonPedidos(pedidos ?? [], Date.now()));
+    desenhar();
+    // O tempo passa mesmo sem dado novo: o alerta cresce sozinho.
+    const t = setInterval(desenhar, 30000);
+    return () => clearInterval(t);
+  }, [carregado, pedidos]);
+
+  useEffect(() => {
+    if (!carregado) return;
+    const m = mapa.current!;
+    (m.getSource('abrigos') as maplibregl.GeoJSONSource).setData(pontosGeo(abrigos ?? []));
+    (m.getSource('pontos') as maplibregl.GeoJSONSource).setData(pontosGeo(pontos ?? []));
+    (m.getSource('bloqueios') as maplibregl.GeoJSONSource).setData(pontosGeo(bloqueios ?? []));
+  }, [carregado, abrigos, pontos, bloqueios]);
+
+  useEffect(() => {
+    if (!carregado) return;
+    const m = mapa.current!;
+    (m.getSource('rota') as maplibregl.GeoJSONSource).setData(rota ? { type: 'Feature', geometry: rota, properties: {} } : { type: 'FeatureCollection', features: [] });
+    if (rota && rota.coordinates.length > 1) {
+      const b = rota.coordinates.reduce((acc, c) => acc.extend(c), new maplibregl.LngLatBounds(rota.coordinates[0], rota.coordinates[0]));
+      m.fitBounds(b, { padding: 60, maxZoom: 15 });
+    }
+  }, [carregado, rota]);
+
+  useEffect(() => {
+    if (!carregado) return;
+    const ponto = marcador ?? destino;
+    (mapa.current!.getSource('marcador') as maplibregl.GeoJSONSource).setData(
+      ponto ? { type: 'Feature', geometry: { type: 'Point', coordinates: ponto }, properties: {} } : { type: 'FeatureCollection', features: [] },
+    );
+  }, [carregado, marcador, destino]);
+
+  useEffect(() => {
+    if (!carregado) return;
+    mapa.current!.setFilter('ped-selecionado', ['==', ['get', 'id'], selecionado ?? '']);
+  }, [carregado, selecionado]);
+
+  // ---------- camadas ligáveis ----------
+  useEffect(() => {
+    if (!carregado) return;
+    const m = mapa.current!;
+    const vis = (id: string, on: boolean) => m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    ['ped-grupo', 'ped-grupo-num', 'ped-halo', 'ped-ponto', 'ped-selecionado'].forEach((id) => vis(id, camadas.pedidos));
+    vis('abrigos', camadas.abrigos);
+    vis('pontos', camadas.pontos);
+    vis('bloqueios', camadas.bloqueios);
+    vis('satelite', camadas.satelite);
+    vis('nuvens', camadas.nuvens);
+    if (camadas.nuvens) setGoes(horaGoes());
+  }, [carregado, camadas]);
+
+  // Data aproximada da imagem de satélite (serviço de metadados da Esri; se falhar, dizemos que não sabemos).
+  useEffect(() => {
+    if (!carregado || !camadas.satelite) return;
+    const m = mapa.current!;
+    let cancelado = false;
+    const consultar = async () => {
+      const c = m.getCenter();
+      const d = 0.01;
+      const url = `https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata/MapServer/identify?f=json&geometry=${c.lng},${c.lat}&geometryType=esriGeometryPoint&sr=4326&layers=all&tolerance=0&mapExtent=${c.lng - d},${c.lat - d},${c.lng + d},${c.lat + d}&imageDisplay=100,100,96&returnGeometry=false`;
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(6000) });
+        const j = await r.json();
+        const at = j?.results?.find((x: { attributes?: Record<string, unknown> }) => x.attributes?.SRC_DATE2 || x.attributes?.SRC_DATE)?.attributes;
+        const bruto = String(at?.SRC_DATE2 ?? at?.SRC_DATE ?? '');
+        let texto: string | null = null;
+        if (/^\d{8}$/.test(bruto)) texto = `${bruto.slice(6, 8)}/${bruto.slice(4, 6)}/${bruto.slice(0, 4)}`;
+        else if (/^\d{10,13}$/.test(bruto)) texto = new Date(Number(bruto)).toLocaleDateString('pt-BR');
+        if (!cancelado) setDataSatelite(texto);
+      } catch {
+        if (!cancelado) setDataSatelite(null);
+      }
+    };
+    consultar();
+    m.on('moveend', consultar);
+    return () => {
+      cancelado = true;
+      m.off('moveend', consultar);
+    };
+  }, [carregado, camadas.satelite]);
+
+  // ---------- pulso ----------
+  // Vermelho pulsa a cada 1 s, laranja a cada 2 s, amarelo não pulsa.
+  // Pausa com a aba em segundo plano (bateria) e fica parado com "reduzir movimento".
+  useEffect(() => {
+    if (!carregado) return;
+    const m = mapa.current!;
+    const reduzir = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduzir) {
+      m.setPaintProperty('ped-halo', 'circle-radius', ['*', ['get', 'raio'], 1.8]);
+      m.setPaintProperty('ped-halo', 'circle-opacity', ['match', ['get', 'nivel'], 3, 0.35, 2, 0.2, 0]);
+      return;
+    }
+    let quadro = 0;
+    let ultimo = 0;
+    const passo = (t: number) => {
+      quadro = requestAnimationFrame(passo);
+      if (document.hidden || t - ultimo < 66) return; // ~15 quadros/s bastam
+      ultimo = t;
+      const f3 = (t % 1000) / 1000;
+      const f2 = (t % 2000) / 2000;
+      m.setPaintProperty('ped-halo', 'circle-radius', ['*', ['get', 'raio'], ['match', ['get', 'nivel'], 3, 1 + f3 * 1.4, 2, 1 + f2 * 1.0, 1]]);
+      m.setPaintProperty('ped-halo', 'circle-opacity', ['match', ['get', 'nivel'], 3, 0.6 * (1 - f3), 2, 0.45 * (1 - f2), 0]);
+    };
+    quadro = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(quadro);
+  }, [carregado]);
+
+  const alternar = (k: keyof Camadas) => setCamadas((c) => ({ ...c, [k]: !c[k] }));
+  const ROTULOS: Record<keyof Camadas, string> = { pedidos: 'Pedidos', abrigos: 'Abrigos', pontos: 'Doações', bloqueios: 'Bloqueios', satelite: 'Satélite', nuvens: 'Nuvens' };
+
+  return (
+    <div className={`mapa-caixa ${props.className ?? ''}`}>
+      <div ref={caixa} className="mapa" role="region" aria-label="Mapa" />
+      {props.mostrarControleCamadas !== false && (
+        <div className="camadas">
+          <button type="button" className="camadas-botao" aria-expanded={painelAberto} onClick={() => setPainelAberto((v) => !v)}>
+            🗺️ Camadas
+          </button>
+          {painelAberto && (
+            <div className="camadas-lista" role="group" aria-label="Camadas do mapa">
+              {(Object.keys(ROTULOS) as (keyof Camadas)[]).map((k) => (
+                <label key={k} className="camada-item">
+                  <input type="checkbox" checked={camadas[k]} onChange={() => alternar(k)} /> {ROTULOS[k]}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {camadas.satelite && (
+        <div className="aviso-mapa" role="status">
+          <strong>Imagem de satélite NÃO é ao vivo.</strong>{' '}
+          {dataSatelite ? `Data aproximada desta área: ${dataSatelite} (Esri, não confirmada).` : 'Data desta área não confirmada — costuma ter meses ou anos.'} Não mostra a enchente de hoje.
+        </div>
+      )}
+      {camadas.nuvens && (
+        <div className="aviso-mapa aviso-mapa-2" role="status">
+          Nuvens GOES-East (infravermelho) de ~{goes.rotulo}. Mostra nuvem, não chuva medida.
+        </div>
+      )}
+    </div>
+  );
+});

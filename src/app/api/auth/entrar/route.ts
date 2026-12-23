@@ -1,0 +1,54 @@
+// POST /api/auth/entrar — login de voluntário pelo SERVIDOR (cookie httpOnly).
+// Contra força bruta: Turnstile (repassado ao Supabase Auth) + limite por IP + limites do próprio Auth.
+// Contra enumeração: a resposta é a MESMA exista ou não o e-mail.
+import { NextResponse, type NextRequest } from 'next/server';
+import { z } from 'zod';
+import { supabaseUsuario } from '@/lib/server/supabase';
+import { dentroDoLimite, erro, ipDoCliente, logErro, origemValida } from '@/lib/server/http';
+
+export const runtime = 'nodejs';
+
+const esquema = z.discriminatedUnion('modo', [
+  z.object({ modo: z.literal('link'), email: z.email().max(200), turnstile: z.string().min(10) }),
+  z.object({ modo: z.literal('senha'), email: z.email().max(200), senha: z.string().min(10).max(200), turnstile: z.string().min(10) }),
+  z.object({ modo: z.literal('cadastro'), email: z.email().max(200), senha: z.string().min(10).max(200), turnstile: z.string().min(10) }),
+]);
+
+const MSG_LINK = 'Se este e-mail puder entrar, um link chegará em instantes. Confira o spam.';
+
+export async function POST(req: NextRequest) {
+  if (!origemValida(req)) return erro(403, 'Origem não permitida');
+  const v = esquema.safeParse(await req.json().catch(() => null));
+  if (!v.success) return erro(400, 'Confira e-mail e senha (mínimo 10 caracteres)');
+  if (!(await dentroDoLimite('login-ip', 'ip', ipDoCliente(req), 10, 900))) return erro(429, 'Muitas tentativas. Espere 15 minutos.');
+
+  const sb = await supabaseUsuario();
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(req.url).origin;
+  const d = v.data;
+
+  if (d.modo === 'link') {
+    const { error } = await sb.auth.signInWithOtp({
+      email: d.email,
+      options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar`, shouldCreateUser: true },
+    });
+    if (error) logErro('login-link', error);
+    return NextResponse.json({ ok: true, mensagem: MSG_LINK });
+  }
+
+  if (d.modo === 'cadastro') {
+    const { error } = await sb.auth.signUp({
+      email: d.email,
+      password: d.senha,
+      options: { captchaToken: d.turnstile, emailRedirectTo: `${site}/auth/confirmar` },
+    });
+    if (error) logErro('cadastro', error);
+    return NextResponse.json({ ok: true, mensagem: 'Se o cadastro for possível, você receberá um e-mail para confirmar.' });
+  }
+
+  const { error } = await sb.auth.signInWithPassword({ email: d.email, password: d.senha, options: { captchaToken: d.turnstile } });
+  if (error) {
+    logErro('login-senha', error);
+    return erro(401, 'E-mail ou senha não conferem.'); // nunca diz qual dos dois
+  }
+  return NextResponse.json({ ok: true });
+}

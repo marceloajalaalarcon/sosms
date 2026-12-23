@@ -1,0 +1,184 @@
+'use client';
+// Atendimento: aviso de segurança → dados exatos (auditados) → rota GPS → cronômetro → entrega com código.
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { chamar, postar } from '@/lib/cliente/api';
+import { EMERGENCIA, TIPOS_AJUDA, type TipoAjuda } from '@/lib/shared/config';
+import { textoEspera } from '@/lib/shared/prioridade';
+import { MapaDinamico } from './mapa/MapaDinamico';
+import type { Bloqueio } from './mapa/Mapa';
+
+type Detalhe = {
+  id: string; tipo: TipoAjuda; pessoas: number; cidade: string; status: string; tem_vulneravel: boolean;
+  aguardando_desde: string; aceito_em: string; prazo_ate: string; tem_foto: boolean;
+  nome: string | null; telefone: string | null; endereco: string | null; coords: string | null; descricao: string | null; vulneraveis: string | null;
+};
+type Rota = { geometria: { type: 'LineString'; coordinates: [number, number][] }; distanciaM: number; duracaoS: number; fonte: string };
+
+const CUIDADOS = [
+  'Não entro em água com correnteza, nem a pé nem de carro. 30 cm de água correndo arrastam um carro.',
+  'Não vou sozinho e avisei alguém para onde estou indo e quando volto.',
+  'Se for de barco: colete salva-vidas para todos, cuidado com fios elétricos e galhos submersos.',
+  'Se a situação for de risco de vida, ligo 193 (Bombeiros) antes de tentar sozinho.',
+];
+
+export function Atendimento({ id }: { id: string }) {
+  const router = useRouter();
+  const [marcados, setMarcados] = useState<boolean[]>(CUIDADOS.map(() => false));
+  const [liberado, setLiberado] = useState(false);
+  const [d, setD] = useState<Detalhe | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [rota, setRota] = useState<Rota | null>(null);
+  const [bloqueios, setBloqueios] = useState<Bloqueio[]>([]);
+  const [avisoRota, setAvisoRota] = useState<string | null>(null);
+  const [agora, setAgora] = useState(Date.now());
+  const [codigo, setCodigo] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const carregar = useCallback(async () => {
+    const r = await chamar<{ pedido: Detalhe }>(`/api/voluntario/pedidos/${id}`);
+    if (!r.ok) return setErro(r.erro);
+    setD(r.pedido);
+  }, [id]);
+
+  useEffect(() => {
+    if (liberado) carregar();
+  }, [liberado, carregar]);
+
+  const destino: [number, number] | null = d?.coords ? (d.coords.split(',').map(Number).reverse() as [number, number]) : null;
+
+  const tracarRota = () => {
+    if (!destino) return;
+    setAvisoRota('Pegando sua localização…');
+    navigator.geolocation.getCurrentPosition(
+      async (p) => {
+        const r = await postar<{ rota: Rota | null; bloqueios: Bloqueio[]; aviso?: string }>('/api/voluntario/rota', {
+          origem: [p.coords.longitude, p.coords.latitude],
+          destino,
+        });
+        if (!r.ok) return setAvisoRota(r.erro + ' Use os botões do app de mapas.');
+        setRota(r.rota);
+        setBloqueios(r.bloqueios);
+        setAvisoRota(r.aviso ?? null);
+      },
+      () => setAvisoRota('Sem GPS. Use os botões do app de mapas abaixo.'),
+      { enableHighAccuracy: true, timeout: 20000 },
+    );
+  };
+
+  const acao = async (a: 'desistir' | 'estender') => {
+    setOcupado(true);
+    const r = await postar<{ prazo: string }>(`/api/voluntario/pedidos/${id}`, { acao: a });
+    setOcupado(false);
+    if (!r.ok) return setMsg(r.erro);
+    if (a === 'desistir') return router.push('/ajudar');
+    setD((x) => (x ? { ...x, prazo_ate: r.prazo } : x));
+    setMsg('Prazo estendido em 1 hora.');
+  };
+
+  const entregar = async (comCodigo: boolean) => {
+    setOcupado(true);
+    const r = await postar<{ resultado: string }>(`/api/voluntario/pedidos/${id}/entrega`, { codigo: comCodigo ? codigo : '' });
+    setOcupado(false);
+    if (!r.ok) return setMsg(r.erro);
+    const textos: Record<string, string> = {
+      concluido: '✅ Entrega confirmada com o código. Obrigado!',
+      aguardando_confirmacao: 'Registrado. O pedido fecha quando a pessoa confirmar no celular dela.',
+      codigo_errado: 'Código não confere. Peça para a pessoa ler de novo.',
+      bloqueado: 'Muitas tentativas erradas. Agora só a pessoa pode confirmar pelo celular dela.',
+    };
+    setMsg(textos[r.resultado] ?? r.resultado);
+    if (r.resultado === 'concluido' || r.resultado === 'aguardando_confirmacao') setTimeout(() => router.push('/ajudar'), 2500);
+  };
+
+  // ---------- 1) aviso de segurança ----------
+  if (!liberado) {
+    return (
+      <div className="pagina">
+        <h1>⚠️ Antes de sair</h1>
+        <p>O site não manda ninguém para o perigo sem avisar. Confirme cada item:</p>
+        {CUIDADOS.map((c, i) => (
+          <label key={i} className="cartao camada-item" style={{ alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={marcados[i]} onChange={(e) => setMarcados((m) => m.map((v, j) => (j === i ? e.target.checked : v)))} style={{ width: 28, height: 28, flex: 'none' }} />
+            <span>{c}</span>
+          </label>
+        ))}
+        <button className="botao botao-verde botao-largo" disabled={!marcados.every(Boolean)} onClick={() => setLiberado(true)}>
+          Entendi — mostrar endereço e telefone
+        </button>
+        <p className="pequeno">Ao abrir, fica registrado que você viu estes dados (LGPD e segurança da vítima).</p>
+        <Link href="/ajudar">Voltar ao painel</Link>
+      </div>
+    );
+  }
+
+  if (erro) return <div className="pagina"><div className="alerta">{erro}</div><Link href="/ajudar" className="botao">Voltar ao painel</Link></div>;
+  if (!d) return <div className="pagina">Carregando…</div>;
+
+  const decorrido = (agora - new Date(d.aceito_em).getTime()) / 60000;
+  const restante = Math.max(0, (new Date(d.prazo_ate).getTime() - agora) / 60000);
+  const tel = d.telefone ?? '';
+  const [lat, lng] = d.coords?.split(',') ?? [];
+
+  return (
+    <div className="pagina">
+      <h1>{TIPOS_AJUDA[d.tipo].emoji} {TIPOS_AJUDA[d.tipo].rotulo} · {d.pessoas} pessoa(s)</h1>
+      <div className="contador" aria-live="off">⏱️ {textoEspera(decorrido)}</div>
+      <p className="pequeno" style={{ textAlign: 'center' }}>Prazo: {textoEspera(restante)} restantes. Se vencer, o pedido volta para a fila.</p>
+
+      <div className="cartao">
+        {d.nome && <p><b>Nome:</b> {d.nome}</p>}
+        <p><b>Telefone:</b> {tel}</p>
+        <div className="grade-botoes">
+          <a className="botao botao-azul" href={`tel:${tel}`}>📞 Ligar</a>
+          <a className="botao" href={`https://wa.me/55${tel}`} target="_blank" rel="noopener noreferrer">💬 WhatsApp</a>
+        </div>
+        {d.endereco && <p><b>Endereço/referência:</b> {d.endereco}</p>}
+        <p><b>Cidade:</b> {d.cidade}</p>
+        {d.vulneraveis && <p><b>Atenção:</b> {d.vulneraveis}</p>}
+        {d.descricao && <p><b>Recado:</b> {d.descricao}</p>}
+        {d.tem_foto && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/api/voluntario/pedidos/${d.id}/foto`} alt="Foto enviada pela pessoa" style={{ width: '100%', borderRadius: 8, border: '2px solid #000' }} />
+        )}
+      </div>
+
+      <h2>Como chegar</h2>
+      <div className="alerta">A rota é de carro e <b>não sabe onde está alagado</b>. Confira bloqueios e pergunte à pessoa pelo telefone.</div>
+      <div className="mapa-escolha"><MapaDinamico rota={rota?.geometria ?? null} destino={destino} bloqueios={bloqueios} camadasIniciais={{ pedidos: false, pontos: false }} /></div>
+      {rota && <p>{(rota.distanciaM / 1000).toFixed(1)} km · ~{Math.round(rota.duracaoS / 60)} min · fonte: {rota.fonte}</p>}
+      {bloqueios.length > 0 && (
+        <div className="alerta" role="alert">
+          <b>⛔ Bloqueio oficial no caminho:</b>
+          <ul>{bloqueios.map((b) => <li key={b.id}>{b.rodovia} — {b.trecho} ({b.tipo.replace('_', ' ')}) · <a href={b.fonte_link} target="_blank" rel="noopener noreferrer nofollow">fonte</a></li>)}</ul>
+        </div>
+      )}
+      {avisoRota && <p className="info">{avisoRota}</p>}
+      <div className="grade-botoes">
+        <button className="botao botao-azul" onClick={tracarRota}>🧭 Traçar rota aqui</button>
+        <a className="botao" href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+        <a className="botao" href={`https://waze.com/ul?ll=${lat},${lng}&navigate=yes`} target="_blank" rel="noopener noreferrer">Abrir no Waze</a>
+        <a className="botao" href={`geo:${lat},${lng}`}>Outro app de mapas</a>
+      </div>
+
+      <h2>Entrega</h2>
+      <label className="campo" htmlFor="codigo">Código de 4 números que a pessoa vai te dizer</label>
+      <input id="codigo" className="entrada" inputMode="numeric" pattern="\d{4}" maxLength={4} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoComplete="off" />
+      {msg && <div className="info" role="status">{msg}</div>}
+      <div className="grade-botoes" style={{ marginTop: 10 }}>
+        <button className="botao botao-verde" disabled={ocupado || codigo.length !== 4} onClick={() => entregar(true)}>✅ Entreguei (com código)</button>
+        <button className="botao" disabled={ocupado} onClick={() => entregar(false)}>Entreguei, sem código</button>
+        <button className="botao" disabled={ocupado} onClick={() => acao('estender')}>⏳ Ainda estou indo (+1 h)</button>
+        <button className="botao botao-fraco" disabled={ocupado} onClick={() => acao('desistir')}>Não consigo ir (devolver)</button>
+      </div>
+      <div className="info">Emergência: <a href={`tel:${EMERGENCIA.bombeiros}`}>193 Bombeiros</a> · <a href={`tel:${EMERGENCIA.defesaCivil}`}>199 Defesa Civil</a> · <a href={`tel:${EMERGENCIA.samu}`}>192 SAMU</a></div>
+    </div>
+  );
+}

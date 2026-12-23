@@ -1,0 +1,358 @@
+'use client';
+// Pedir ajuda: 1 pergunta por tela, botões grandes, sem conta e sem senha.
+// O pedido é SALVO NO CELULAR antes de enviar (fila offline).
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { CIDADES_MS, EMERGENCIA, LISTA_TIPOS, REGIAO, TIPOS_AJUDA, VULNERAVEIS, type TipoAjuda } from '@/lib/shared/config';
+import { normalizarTelefone } from '@/lib/shared/validacao';
+import { enfileirar, lerFila, novoToken, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
+import { comprimirFoto } from '@/lib/cliente/imagem';
+import { MapaDinamico } from './mapa/MapaDinamico';
+
+type Estado = {
+  tipo: TipoAjuda | null;
+  urgente: boolean | null;
+  pessoas: number;
+  vulneraveis: string[];
+  lat: number | null;
+  lng: number | null;
+  precisao: number | null;
+  cidade: string;
+  endereco: string;
+  telefone: string;
+  nome: string;
+  descricao: string;
+  foto: Blob | null;
+  consentimento: boolean;
+};
+
+const INICIAL: Estado = { tipo: null, urgente: null, pessoas: 1, vulneraveis: [], lat: null, lng: null, precisao: null, cidade: '', endereco: '', telefone: '', nome: '', descricao: '', foto: null, consentimento: false };
+const PASSOS = ['tipo', 'perigo', 'pessoas', 'vulneraveis', 'local', 'contato', 'foto', 'enviar'] as const;
+type Passo = (typeof PASSOS)[number];
+
+const dentroDaRegiao = (lat: number, lng: number) =>
+  lat >= REGIAO.limites.latMin && lat <= REGIAO.limites.latMax && lng >= REGIAO.limites.lngMin && lng <= REGIAO.limites.lngMax;
+
+export function AssistentePedido() {
+  const [e, setE] = useState<Estado>(INICIAL);
+  const [passo, setPasso] = useState<Passo>('tipo');
+  const [gps, setGps] = useState<'parado' | 'buscando' | 'ok' | 'falhou'>('parado');
+  const [mostrarMapa, setMostrarMapa] = useState(false);
+  const [idEnviado, setIdEnviado] = useState<string | null>(null);
+  const [item, setItem] = useState<ItemFila | null>(null);
+  const [erroForm, setErroForm] = useState<string | null>(null);
+  const turnstile = useRef<HTMLDivElement>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+
+  const muda = <K extends keyof Estado>(k: K, v: Estado[K]) => setE((s) => ({ ...s, [k]: v }));
+  const indice = PASSOS.indexOf(passo);
+  const ir = (p: Passo) => {
+    setErroForm(null);
+    setPasso(p);
+  };
+  const proximo = () => {
+    let i = indice + 1;
+    if (PASSOS[i] === 'perigo' && e.tipo === 'resgate') i++;
+    ir(PASSOS[i]);
+  };
+  const voltar = () => {
+    let i = indice - 1;
+    if (PASSOS[i] === 'perigo' && e.tipo === 'resgate') i--;
+    if (i >= 0) ir(PASSOS[i]);
+  };
+
+  useEffect(() => titulo.current?.focus(), [passo]);
+
+  // Acompanha o estado do pedido na fila depois de enviar
+  useEffect(() => {
+    if (!idEnviado) return;
+    const ler = () => lerFila().then((f) => setItem(f.find((i) => i.idCliente === idEnviado) ?? null));
+    ler();
+    return ouvirFila(ler);
+  }, [idEnviado]);
+
+  const pegarGps = () => {
+    if (!('geolocation' in navigator)) {
+      setGps('falhou');
+      setMostrarMapa(true);
+      return;
+    }
+    setGps('buscando');
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        const { latitude, longitude, accuracy } = p.coords;
+        if (!dentroDaRegiao(latitude, longitude)) {
+          setGps('falhou');
+          setErroForm('Sua localização parece fora do Mato Grosso do Sul. Marque no mapa.');
+          setMostrarMapa(true);
+          return;
+        }
+        setE((s) => ({ ...s, lat: latitude, lng: longitude, precisao: Math.round(accuracy) }));
+        setGps('ok');
+        if (accuracy > 300) setMostrarMapa(true);
+      },
+      () => {
+        setGps('falhou');
+        setMostrarMapa(true);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 },
+    );
+  };
+
+  const escolherFoto = async (arq: File | undefined) => {
+    if (!arq) return muda('foto', null);
+    if (!arq.type.startsWith('image/')) return setErroForm('Escolha uma foto.');
+    try {
+      muda('foto', await comprimirFoto(arq));
+    } catch {
+      muda('foto', arq.size < 4_500_000 ? arq : null);
+    }
+  };
+
+  const enviar = async () => {
+    const tel = normalizarTelefone(e.telefone);
+    if (!e.tipo || e.lat == null || e.lng == null || !e.consentimento || tel.length < 10) {
+      setErroForm('Faltou algo: tipo, local, telefone ou o aceite.');
+      return;
+    }
+    const idCliente = crypto.randomUUID();
+    await enfileirar({
+      idCliente,
+      foto: e.foto,
+      dados: {
+        idCliente,
+        token: novoToken(),
+        tipo: e.tipo,
+        urgente: e.tipo === 'resgate' ? true : !!e.urgente,
+        pessoas: e.pessoas,
+        vulneraveis: e.vulneraveis as (typeof VULNERAVEIS)[number][],
+        lat: Number(e.lat.toFixed(6)),
+        lng: Number(e.lng.toFixed(6)),
+        precisaoGps: e.precisao,
+        cidade: e.cidade,
+        endereco: e.endereco,
+        nome: e.nome,
+        telefone: tel,
+        descricao: e.descricao,
+        consentimento: true,
+      },
+    });
+    setIdEnviado(idCliente);
+    processarFila(turnstile.current);
+  };
+
+  // ---------- Tela final ----------
+  if (idEnviado) {
+    const enviado = item?.estado === 'enviado';
+    const recusado = item?.estado === 'recusado';
+    return (
+      <section className="passo" aria-live="polite">
+        <div ref={turnstile} />
+        {enviado ? (
+          <>
+            <h1 ref={titulo} tabIndex={-1}>✅ Pedido ENVIADO</h1>
+            <div className="ok">Voluntários já podem ver seu pedido no mapa. Fique com o celular ligado e perto.</div>
+            {item?.resultado?.codigo && (
+              <>
+                <p><b>Seu código de confirmação.</b> Só diga para quem chegar com a ajuda, depois de receber:</p>
+                <div className="codigo-grande" aria-label={`Código ${item.resultado.codigo.split('').join(' ')}`}>{item.resultado.codigo}</div>
+              </>
+            )}
+            <p className="pequeno">O pedido vence em 24 h. Se ainda precisar, renove em “Meu pedido”.</p>
+            <Link href="/meu-pedido" className="botao botao-largo">Ver meu pedido</Link>
+          </>
+        ) : recusado ? (
+          <>
+            <h1 ref={titulo} tabIndex={-1}>⚠️ Pedido não aceito</h1>
+            <div className="alerta">{item?.ultimoErro}</div>
+            <button className="botao botao-largo" onClick={() => { setIdEnviado(null); setPasso('tipo'); }}>Tentar de novo</button>
+          </>
+        ) : (
+          <>
+            <h1 ref={titulo} tabIndex={-1}>⏳ Salvo no celular — AINDA NÃO ENVIADO</h1>
+            <div className="alerta">
+              {typeof navigator !== 'undefined' && !navigator.onLine
+                ? 'Sem internet agora. Vamos enviar sozinhos quando a conexão voltar.'
+                : 'Enviando… se a internet estiver fraca, pode demorar.'}{' '}
+              {item?.ultimoErro && <span>({item.ultimoErro})</span>}
+            </div>
+            <button className="botao botao-largo" onClick={() => processarFila(turnstile.current)}>Tentar enviar agora</button>
+          </>
+        )}
+        <div className="info">Perigo de vida AGORA? Ligue <a href={`tel:${EMERGENCIA.bombeiros}`}><b>193</b></a> (Bombeiros) ou <a href={`tel:${EMERGENCIA.defesaCivil}`}><b>199</b></a> (Defesa Civil).</div>
+      </section>
+    );
+  }
+
+  const progresso = Math.round(((indice + 1) / PASSOS.length) * 100);
+
+  return (
+    <section className="passo">
+      <div className="passo-progresso" aria-hidden="true"><div style={{ width: `${progresso}%` }} /></div>
+      <p className="pequeno">Passo {indice + 1} de {PASSOS.length} · Perigo agora? <a href={`tel:${EMERGENCIA.bombeiros}`}><b>Ligue 193</b></a></p>
+
+      {passo === 'tipo' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Do que você precisa?</h1>
+          <div className="grade-botoes">
+            {LISTA_TIPOS.map((t) => (
+              <button key={t} type="button" className={`botao ${t === 'resgate' ? 'botao-sos' : ''}`} onClick={() => { muda('tipo', t); if (t === 'resgate') muda('urgente', true); setPasso(t === 'resgate' ? 'pessoas' : 'perigo'); }}>
+                <span className="emoji" aria-hidden="true">{TIPOS_AJUDA[t].emoji}</span>
+                {TIPOS_AJUDA[t].rotulo}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {passo === 'perigo' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Alguém corre perigo AGORA?</h1>
+          <p>Água subindo, pessoa ilhada, sem remédio que não pode faltar.</p>
+          <div className="grade-botoes">
+            <button type="button" className="botao botao-sos" onClick={() => { muda('urgente', true); ir('pessoas'); }}>Sim</button>
+            <button type="button" className="botao" onClick={() => { muda('urgente', false); ir('pessoas'); }}>Não</button>
+          </div>
+        </>
+      )}
+
+      {passo === 'pessoas' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Quantas pessoas?</h1>
+          <div className="numero-grande">
+            <button type="button" className="botao" aria-label="Menos uma" onClick={() => muda('pessoas', Math.max(1, e.pessoas - 1))}>−</button>
+            <output aria-live="polite">{e.pessoas}</output>
+            <button type="button" className="botao" aria-label="Mais uma" onClick={() => muda('pessoas', Math.min(200, e.pessoas + 1))}>+</button>
+          </div>
+        </>
+      )}
+
+      {passo === 'vulneraveis' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Tem criança, idoso ou doente?</h1>
+          <p className="pequeno">Toque em todos que tiver. Essa informação fica protegida (criptografada).</p>
+          <div className="grade-botoes">
+            {VULNERAVEIS.map((v) => {
+              const sel = e.vulneraveis.includes(v);
+              return (
+                <button key={v} type="button" aria-pressed={sel} className={`botao ${sel ? 'escolhido' : ''}`} onClick={() => muda('vulneraveis', sel ? e.vulneraveis.filter((x) => x !== v) : [...e.vulneraveis, v])}>
+                  {v}
+                </button>
+              );
+            })}
+            <button type="button" className="botao" onClick={() => { muda('vulneraveis', []); ir('local'); }}>Não tem</button>
+          </div>
+        </>
+      )}
+
+      {passo === 'local' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Onde você está?</h1>
+          <button type="button" className="botao botao-azul botao-largo" onClick={pegarGps} disabled={gps === 'buscando'}>
+            📍 {gps === 'buscando' ? 'Procurando…' : gps === 'ok' ? 'Localização pega ✓ (pegar de novo)' : 'Usar minha localização'}
+          </button>
+          {gps === 'ok' && e.precisao != null && <p className="pequeno">Precisão: cerca de {e.precisao} m{e.precisao > 300 ? ' — confira tocando no mapa.' : '.'}</p>}
+          {gps === 'falhou' && <div className="alerta">Não consegui o GPS. Toque no mapa onde você está.</div>}
+          <button type="button" className="botao botao-fraco botao-largo" style={{ marginTop: 8 }} onClick={() => setMostrarMapa((v) => !v)}>
+            {mostrarMapa ? 'Esconder mapa' : 'Marcar no mapa'}
+          </button>
+          {mostrarMapa && (
+            <div className="mapa-escolha" style={{ marginTop: 8 }}>
+              <MapaDinamico
+                mostrarControleCamadas={false}
+                camadasIniciais={{ pedidos: false, abrigos: false, pontos: false, bloqueios: false }}
+                marcador={e.lat != null && e.lng != null ? [e.lng, e.lat] : null}
+                onClicarMapa={([lng, lat]) => {
+                  if (!dentroDaRegiao(lat, lng)) return setErroForm('Esse ponto está fora da área atendida.');
+                  setE((s) => ({ ...s, lat, lng, precisao: null }));
+                  setErroForm(null);
+                }}
+              />
+            </div>
+          )}
+          <label className="campo" htmlFor="cidade">Cidade</label>
+          <input id="cidade" className="entrada" list="cidades-ms" value={e.cidade} onChange={(x) => muda('cidade', x.target.value)} autoComplete="address-level2" />
+          <datalist id="cidades-ms">{CIDADES_MS.map((c) => <option key={c} value={c} />)}</datalist>
+          <label className="campo" htmlFor="endereco">Rua, número ou ponto de referência (opcional)</label>
+          <input id="endereco" className="entrada" value={e.endereco} maxLength={200} onChange={(x) => muda('endereco', x.target.value)} />
+          <p className="pequeno">🔒 O mapa público mostra seu ponto deslocado 200–500 m. O local exato só aparece para o voluntário que aceitar.</p>
+        </>
+      )}
+
+      {passo === 'contato' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Seu telefone</h1>
+          <p className="pequeno">O voluntário liga ou manda mensagem quando estiver chegando.</p>
+          <label className="campo" htmlFor="tel">Telefone com DDD</label>
+          <input id="tel" className="entrada" type="tel" inputMode="tel" autoComplete="tel" placeholder="67 99999-9999" value={e.telefone} onChange={(x) => muda('telefone', x.target.value)} />
+          <label className="campo" htmlFor="nome">Nome ou apelido (opcional)</label>
+          <input id="nome" className="entrada" value={e.nome} maxLength={60} autoComplete="given-name" onChange={(x) => muda('nome', x.target.value)} />
+          <label className="campo" htmlFor="desc">Algo importante? (opcional)</label>
+          <textarea id="desc" className="entrada" maxLength={500} value={e.descricao} onChange={(x) => muda('descricao', x.target.value)} placeholder="Ex.: estamos no telhado; casa azul; acesso só de barco" />
+        </>
+      )}
+
+      {passo === 'foto' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Foto do lugar (opcional)</h1>
+          <p className="pequeno">Ajuda o voluntário a achar você. A localização escondida na foto é apagada antes de guardar.</p>
+          <label className="botao botao-largo">
+            📷 {e.foto ? 'Trocar foto' : 'Tirar ou escolher foto'}
+            <input type="file" accept="image/*" capture="environment" hidden onChange={(x) => escolherFoto(x.target.files?.[0])} />
+          </label>
+          {e.foto && <p>✓ Foto pronta ({Math.round(e.foto.size / 1024)} KB). <button type="button" className="botao botao-fraco" onClick={() => muda('foto', null)}>Remover</button></p>}
+        </>
+      )}
+
+      {passo === 'enviar' && (
+        <>
+          <h1 ref={titulo} tabIndex={-1} className="passo-pergunta">Conferir e enviar</h1>
+          <div className="cartao">
+            <p><b>{e.tipo && TIPOS_AJUDA[e.tipo].emoji} {e.tipo && TIPOS_AJUDA[e.tipo].rotulo}</b> · {e.pessoas} pessoa(s){e.urgente ? ' · PERIGO AGORA' : ''}</p>
+            <p>{e.cidade || 'Cidade não informada'} · {e.lat != null ? 'local marcado ✓' : 'SEM LOCAL'}</p>
+            <p>Telefone: {e.telefone || 'NÃO INFORMADO'}</p>
+          </div>
+          <div className="info">
+            <b>Seus dados, em linguagem simples:</b>
+            <ul>
+              <li>Usamos telefone, local, nome e o que você precisa <b>só para mandar ajuda</b>.</li>
+              <li>O público vê só um ponto aproximado. Telefone e endereço só para o voluntário que aceitar, e fica registrado quem viu.</li>
+              <li>Tudo é guardado criptografado e <b>apagado 30 dias</b> depois que o pedido terminar. Você pode apagar antes em “Meu pedido”.</li>
+            </ul>
+            <Link href="/privacidade">Quem cuida dos dados e como falar com ele</Link>
+          </div>
+          <label className="camada-item" style={{ fontSize: '1.1rem' }}>
+            <input type="checkbox" checked={e.consentimento} onChange={(x) => muda('consentimento', x.target.checked)} style={{ width: 32, height: 32 }} />
+            Entendi e quero enviar meu pedido
+          </label>
+          <div ref={turnstile} />
+        </>
+      )}
+
+      {erroForm && <div className="alerta" role="alert">{erroForm}</div>}
+
+      <div className="passo-acoes">
+        {passo === 'enviar' ? (
+          <button type="button" className="botao botao-sos botao-largo" style={{ minHeight: 72, fontSize: '1.3rem' }} onClick={enviar} disabled={!e.consentimento}>
+            🆘 ENVIAR PEDIDO
+          </button>
+        ) : (
+          passo !== 'tipo' && passo !== 'perigo' && (
+            <button
+              type="button"
+              className="botao botao-azul botao-largo"
+              onClick={() => {
+                if (passo === 'local' && (e.lat == null || e.cidade.trim().length < 2)) return setErroForm('Marque o local e escreva a cidade.');
+                if (passo === 'contato' && normalizarTelefone(e.telefone).length < 10) return setErroForm('Telefone com DDD, ex.: 67 99999-9999.');
+                proximo();
+              }}
+            >
+              {passo === 'foto' ? (e.foto ? 'Continuar' : 'Pular foto') : 'Continuar'}
+            </button>
+          )
+        )}
+        {indice > 0 && <button type="button" className="botao botao-fraco botao-largo" onClick={voltar}>Voltar</button>}
+      </div>
+    </section>
+  );
+}

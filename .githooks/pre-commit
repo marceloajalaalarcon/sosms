@@ -1,0 +1,11 @@
+#!/bin/sh
+# Ative uma vez com:  git config core.hooksPath .githooks
+# Precisa do gitleaks instalado: https://github.com/gitleaks/gitleaks#installing
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks não instalado: commit BLOQUEADO por segurança. Instale e tente de novo."
+  exit 1
+fi
+gitleaks git --staged --config .gitleaks.toml --redact --verbose || {
+  echo "\n✗ Segredo detectado. Commit barrado. Se for real: TROQUE a chave primeiro, investigue depois."
+  exit 1
+}

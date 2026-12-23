@@ -1,0 +1,21 @@
+# gitleaks: barra commit com segredo. Usa as regras padrão + as deste projeto.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Chave secreta do Supabase"
+regex = '''sb_secret_[A-Za-z0-9_-]{20,}'''
+
+[[rules]]
+id = "cripto-chaves-json"
+description = "CRIPTO_CHAVES com valor real"
+regex = '''CRIPTO_CHAVES\s*=\s*\{"\d+"\s*:\s*"[A-Za-z0-9+/=]{40,}"'''
+
+[[rules]]
+id = "hmac-segredo"
+description = "HMAC_SEGREDO com valor real"
+regex = '''HMAC_SEGREDO\s*=\s*[A-Za-z0-9+/=]{32,}'''
+
+[allowlist]
+paths = ['''\.env\.example$''', '''supabase/testes/.*\.sql$''']

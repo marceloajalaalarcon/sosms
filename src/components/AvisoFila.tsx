@@ -1,0 +1,59 @@
+'use client';
+// Mostra em TODAS as telas se existe pedido "AINDA NÃO ENVIADO" e tenta enviar sozinho.
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { inicializar, lerFila, ouvirFila, processarFila, type ItemFila } from '@/lib/cliente/fila-offline';
+
+export function AvisoFila() {
+  const [fila, setFila] = useState<ItemFila[]>([]);
+  const [online, setOnline] = useState(true);
+  const turnstile = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    const atualizar = () => lerFila().then((f) => vivo && setFila(f));
+    const tentar = () => processarFila(turnstile.current);
+    inicializar().then(() => {
+      atualizar();
+      tentar();
+    });
+    const tirar = ouvirFila(atualizar);
+    const on = () => {
+      setOnline(true);
+      tentar();
+    };
+    const off = () => setOnline(false);
+    setOnline(navigator.onLine);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    const t = setInterval(tentar, 30000);
+    return () => {
+      vivo = false;
+      tirar();
+      clearInterval(t);
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  const pendentes = fila.filter((i) => i.estado === 'pendente' || i.estado === 'enviando');
+  const recusados = fila.filter((i) => i.estado === 'recusado');
+
+  return (
+    <>
+      <div ref={turnstile} className="turnstile-oculto" />
+      {pendentes.length > 0 && (
+        <div className="aviso-fila pendente" role="alert">
+          <strong>⏳ {pendentes.length === 1 ? 'Seu pedido AINDA NÃO FOI ENVIADO' : `${pendentes.length} pedidos AINDA NÃO ENVIADOS`}.</strong>{' '}
+          {online ? 'Enviando…' : 'Sem internet. Vamos enviar sozinhos quando a conexão voltar. Não feche o site se puder.'}
+          <span className="aviso-fila-emerg"> Perigo agora? Ligue 193.</span>
+        </div>
+      )}
+      {recusados.length > 0 && (
+        <div className="aviso-fila recusado" role="alert">
+          ⚠️ Um pedido não foi aceito: {recusados[0].ultimoErro}. <Link href="/meu-pedido">Ver</Link>
+        </div>
+      )}
+    </>
+  );
+}

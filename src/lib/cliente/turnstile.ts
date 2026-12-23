@@ -1,0 +1,65 @@
+'use client';
+// Turnstile carregado sob demanda. O <script> é criado por código nosso (que já tem nonce),
+// então a CSP com 'strict-dynamic' permite — sem precisar liberar script inline.
+
+type API = {
+  render: (el: HTMLElement, o: Record<string, unknown>) => string;
+  execute: (id: string) => void;
+  reset: (id: string) => void;
+  remove: (id: string) => void;
+};
+declare global {
+  interface Window {
+    turnstile?: API;
+  }
+}
+
+let carregando: Promise<API> | null = null;
+
+export function carregarTurnstile(): Promise<API> {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (carregando) return carregando;
+  carregando = new Promise<API>((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    s.onload = () => (window.turnstile ? ok(window.turnstile) : falha(new Error('turnstile')));
+    s.onerror = () => {
+      carregando = null;
+      falha(new Error('turnstile'));
+    };
+    document.head.appendChild(s);
+  });
+  return carregando;
+}
+
+/**
+ * Pega um token NOVO na hora do envio. Importante para a fila offline: o token
+ * vale ~5 min, então não dá para gerar na hora de preencher e mandar 2 horas depois.
+ */
+export async function obterTokenTurnstile(container: HTMLElement, timeoutMs = 30000): Promise<string> {
+  const api = await carregarTurnstile();
+  const chave = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!;
+  return new Promise<string>((ok, falha) => {
+    let id = '';
+    const fim = setTimeout(() => {
+      try { api.remove(id); } catch {}
+      falha(new Error('tempo'));
+    }, timeoutMs);
+    id = api.render(container, {
+      sitekey: chave,
+      language: 'pt-br',
+      appearance: 'interaction-only', // só aparece se precisar que a pessoa toque
+      callback: (t: string) => {
+        clearTimeout(fim);
+        setTimeout(() => { try { api.remove(id); } catch {} }, 0);
+        ok(t);
+      },
+      'error-callback': () => {
+        clearTimeout(fim);
+        try { api.remove(id); } catch {}
+        falha(new Error('turnstile'));
+      },
+    });
+  });
+}
