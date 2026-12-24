@@ -75,7 +75,7 @@ export function MapaPublico() {
 
   const escolher = (p: PedidoMapa) => {
     setSel(p.id);
-    mapa.current?.voarPara(p.lng, p.lat, 12);
+    mapa.current?.voarPara(p.lng, p.lat, 14.5);
   };
 
   return (
@@ -151,7 +151,7 @@ export function MapaPublico() {
               {selecionado.cidade} · {selecionado.pessoas} {selecionado.pessoas === 1 ? 'pessoa' : 'pessoas'}
               {selecionado.tem_vulneravel ? ' · tem criança, idoso ou doente' : ''}
             </p>
-            <p>Local aproximado. Endereço e telefone só aparecem para o voluntário verificado que aceitar.</p>
+            <p>Local aproximado, de propósito: a pessoa está dentro do círculo vermelho. Endereço e telefone só aparecem para o voluntário verificado que aceitar.</p>
             <div className="acoes">
               <Link href="/ajudar" className="botao botao-verde">Quero ajudar</Link>
               <button type="button" className="botao" onClick={() => setSel(null)}>Fechar</button>

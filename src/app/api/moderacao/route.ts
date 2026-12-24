@@ -14,21 +14,24 @@ export async function GET() {
   const r = await exigirModerador();
   if (!r.ok) return r.resposta;
   const sb = r.s.sb; // cliente do usuário: a RLS (com aal2) decide
-  const [vols, den, not, bloq] = await Promise.all([
+  const agora = new Date().toISOString();
+  const [vols, den, not, bloq, abr, pon] = await Promise.all([
     sb.from('voluntarios').select('id, nome, cidade, papel, verificado, criado_em').order('criado_em', { ascending: false }).limit(200),
     sb.from('denuncias').select('id, pedido_id, motivo, criada_em').is('resolvida_em', null).order('criada_em').limit(200),
     sb.from('noticias').select('id, titulo, cidade, fonte_nome, publicada_em, expira_em').order('publicada_em', { ascending: false }).limit(50),
-    sb.from('bloqueios_via').select('id, rodovia, trecho, tipo, cidade, expira_em').order('atualizado_em', { ascending: false }).limit(50),
+    sb.from('bloqueios_via').select('id, rodovia, trecho, tipo, cidade, expira_em').gt('expira_em', agora).order('atualizado_em', { ascending: false }).limit(200),
+    sb.from('abrigos').select('id, nome, cidade, endereco').eq('ativo', true).order('atualizado_em', { ascending: false }).limit(500),
+    sb.from('pontos_doacao').select('id, nome, cidade, endereco').eq('ativo', true).order('atualizado_em', { ascending: false }).limit(500),
   ]);
-  const falha = vols.error ?? den.error ?? not.error ?? bloq.error;
+  const falha = vols.error ?? den.error ?? not.error ?? bloq.error ?? abr.error ?? pon.error;
   if (falha) return erroInterno('moderacao-get', falha);
-  return NextResponse.json({ ok: true, papel: r.s.perfil.papel, eu: r.s.usuario.id, voluntarios: vols.data, denuncias: den.data, noticias: not.data, bloqueios: bloq.data });
+  return NextResponse.json({ ok: true, papel: r.s.perfil.papel, eu: r.s.usuario.id, voluntarios: vols.data, denuncias: den.data, noticias: not.data, bloqueios: bloq.data, abrigos: abr.data, pontos: pon.data });
 }
 
 const CAMPOS: Record<string, string> = {
   titulo: 'título (mínimo 10 letras)', cidade: 'cidade', fonte: 'tipo de fonte', fonte_nome: 'nome da fonte',
   fonte_link: 'link da fonte (precisa começar com https://)', horas_validade: 'validade em horas (1 a 168)',
-  rodovia: 'rodovia', trecho: 'trecho', tipo: 'tipo', lat: 'latitude (dentro do MS)', lng: 'longitude (dentro do MS)',
+  rodovia: 'rodovia', trecho: 'trecho', tipo: 'tipo', lat: 'ponto no mapa (dentro do MS)', lng: 'ponto no mapa (dentro do MS)',
   nome: 'nome (mínimo 3 letras)', endereco: 'endereço', capacidade: 'capacidade', aceita: 'o que aceita',
 };
 function campoInvalido(issue?: { path: PropertyKey[] }) {
@@ -46,6 +49,8 @@ const esquema = z.discriminatedUnion('acao', [
   z.object({ acao: z.literal('moderar'), pedido: uuid, decisao: z.enum(['mantido', 'removido']) }),
   z.object({ acao: z.literal('noticia'), noticia: esquemaNoticia }),
   z.object({ acao: z.literal('remover_noticia'), id: uuid }),
+  z.object({ acao: z.literal('remover_bloqueio'), id: uuid }),
+  z.object({ acao: z.literal('remover_local'), id: uuid, tabela: z.enum(['abrigos', 'pontos_doacao']) }),
   z.object({
     acao: z.literal('bloqueio'),
     rodovia: texto(2, 30), trecho: texto(2, 160), cidade: texto(0, 80),
@@ -106,6 +111,17 @@ export async function POST(req: NextRequest) {
     case 'remover_noticia': {
       const { error } = await sb.from('noticias').delete().eq('id', d.id);
       return error ? respostaDoBanco('noticia-del', error) : NextResponse.json({ ok: true });
+    }
+    case 'remover_bloqueio': {
+      const { error, count } = await sb.from('bloqueios_via').delete({ count: 'exact' }).eq('id', d.id);
+      if (error) return respostaDoBanco('bloqueio-del', error);
+      return count ? NextResponse.json({ ok: true }) : erro(404, 'Esse bloqueio já não existe');
+    }
+    case 'remover_local': {
+      // Tira do ar sem apagar a linha: um abrigo removido por engano pode ser recuperado no banco.
+      const { error, count } = await sb.from(d.tabela).update({ ativo: false }, { count: 'exact' }).eq('id', d.id);
+      if (error) return respostaDoBanco('local-del', error);
+      return count ? NextResponse.json({ ok: true }) : erro(404, 'Esse local já não existe');
     }
     case 'bloqueio': {
       const { horas_validade, acao: _a, ...resto } = d;

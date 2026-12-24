@@ -147,7 +147,7 @@ function ruaPerto(m: maplibregl.Map, lng: number, lat: number): string | null {
   let menor = 60;
   for (const f of m.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation_name' })) {
     const nome = f.properties?.name as string | undefined;
-    if (!nome) continue;
+    if (!nome || /^(ciclovia|ciclofaixa|trilha)\b/i.test(nome)) continue; // não serve de endereço
     const linhas = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
     for (const l of linhas) {
       for (let i = 1; i < l.length; i++) {
@@ -340,6 +340,9 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
       });
 
       // Ponto escolhido pela vítima / destino do voluntário
+      // Pedido selecionado: o local real está em algum lugar DENTRO deste círculo de 500 m.
+      m.addSource('area-pedido', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      m.addLayer({ id: 'area-pedido', type: 'fill', source: 'area-pedido', paint: { 'fill-color': '#e03131', 'fill-opacity': 0.12, 'fill-outline-color': '#e03131' } }, 'abrigos');
       m.addSource('precisao', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       m.addLayer({ id: 'precisao', type: 'fill', source: 'precisao', paint: { 'fill-color': '#0089b3', 'fill-opacity': 0.18, 'fill-outline-color': '#0089b3' } });
       m.addSource('marcador', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -475,6 +478,14 @@ export const Mapa = forwardRef<MapaRef, Props>(function Mapa(props, ref) {
     if (!carregado) return;
     mapa.current!.setFilter('ped-selecionado', ['==', ['get', 'id'], selecionado ?? '']);
   }, [carregado, selecionado]);
+
+  const alvo = selecionado ? pedidos?.find((p) => p.id === selecionado) : undefined;
+  useEffect(() => {
+    if (!carregado) return;
+    (mapa.current!.getSource('area-pedido') as maplibregl.GeoJSONSource).setData(
+      alvo ? circulo([alvo.lng, alvo.lat], 500) : { type: 'FeatureCollection', features: [] },
+    );
+  }, [carregado, alvo?.lng, alvo?.lat]);
 
   // ---------- camadas ligáveis ----------
   useEffect(() => {

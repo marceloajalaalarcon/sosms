@@ -512,3 +512,7 @@ body:has(.app) .aviso-fila { margin-bottom: 8px; }
 }
 
 .codigo-explica { margin: 8px 0 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: #dbe9f3; }
+
+/* Resultado da ação na moderação: sempre à vista, mesmo no fim de um formulário longo */
+.msg-fixa { position: sticky; top: calc(var(--topo-h, 0px) + 8px); z-index: 30; display: flex; align-items: center; gap: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+.msg-fixa > span { flex: 1; }

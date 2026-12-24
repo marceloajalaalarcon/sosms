@@ -6,6 +6,7 @@ import { chamar, postar } from '@/lib/cliente/api';
 import { FONTES_OFICIAIS } from '@/lib/shared/config';
 import { Icone, type NomeIcone } from './Icone';
 import { Bloco } from './Cabecalho';
+import { EscolherPonto, type Ponto } from './EscolherPonto';
 
 type Dados = {
   papel: string;
@@ -14,16 +15,20 @@ type Dados = {
   denuncias: { id: string; pedido_id: string; motivo: string; criada_em: string }[];
   noticias: { id: string; titulo: string; cidade: string; fonte_nome: string; publicada_em: string; expira_em: string }[];
   bloqueios: { id: string; rodovia: string; trecho: string; tipo: string; cidade: string; expira_em: string }[];
+  abrigos: Local[];
+  pontos: Local[];
 };
+type Local = { id: string; nome: string; cidade: string; endereco: string };
 
 const vazioNoticia = { titulo: '', cidade: '', fonte: 'defesa_civil', fonte_nome: '', fonte_link: 'https://', horas_validade: 12 };
-const vazioBloqueio = { rodovia: '', trecho: '', cidade: '', tipo: 'bloqueio_total', fonte: 'prf_rodovias', fonte_link: 'https://', horas_validade: 24, lat: '', lng: '' };
-const vazioLocal = { tabela: 'abrigos', nome: '', cidade: '', endereco: '', fonte: '', capacidade: '', aceita: '', lat: '', lng: '' };
+const vazioBloqueio = { rodovia: '', trecho: '', cidade: '', tipo: 'bloqueio_total', fonte: 'prf_rodovias', fonte_link: 'https://', horas_validade: 24, ponto: null as Ponto | null };
+const vazioLocal = { tabela: 'abrigos', nome: '', cidade: '', endereco: '', fonte: '', capacidade: '', aceita: '', ruaAuto: '', ponto: null as Ponto | null };
 
 export function Moderacao() {
   const [d, setD] = useState<Dados | null>(null);
   const [erro, setErro] = useState<{ msg: string; precisa2fa?: boolean } | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ texto: string; falha: boolean } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   const [tel, setTel] = useState<Record<string, string>>({});
   const [n, setN] = useState(vazioNoticia);
   const [b, setB] = useState(vazioBloqueio);
@@ -41,11 +46,29 @@ export function Moderacao() {
   }, [carregar]);
 
   const acao = async (corpo: Record<string, unknown>, ok = 'Feito.') => {
+    setOcupado(true);
     const r = await postar<{ telefone?: string }>('/api/moderacao', corpo);
-    setMsg(r.ok ? ok : r.erro);
+    setOcupado(false);
+    setConfirmarRemocao(null);
+    setMsg({ texto: r.ok ? ok : r.erro, falha: !r.ok });
     if (r.ok) carregar();
     return r;
   };
+
+  useEffect(() => {
+    if (!msg || msg.falha) return;
+    const t = setTimeout(() => setMsg(null), 6000);
+    return () => clearTimeout(t);
+  }, [msg]);
+
+  /** Remover em 2 toques, para ninguém tirar um item do ar sem querer. */
+  const botaoRemover = (id: string, corpo: Record<string, unknown>) =>
+    confirmarRemocao === id ? (
+      <button type="button" className="botao botao-sos" disabled={ocupado} onClick={() => acao(corpo, 'Removido. Sai do mapa em alguns segundos.')}>Confirmar</button>
+    ) : (
+      <button type="button" className="botao botao-fraco" onClick={() => setConfirmarRemocao(id)}><Icone nome="lixeira" tamanho={16} /> Remover</button>
+    );
+  const faltaPonto = () => setMsg({ texto: 'Falta marcar o ponto no mapa.', falha: true });
 
   if (erro)
     return (
@@ -64,7 +87,7 @@ export function Moderacao() {
     { id: 'voluntarios', rotulo: 'Voluntários', icone: 'usuario', n: pendentes, alerta: pendentes > 0 },
     { id: 'avisos', rotulo: 'Avisos', icone: 'jornal', n: d.noticias.length },
     { id: 'bloqueios', rotulo: 'Bloqueios', icone: 'estrada', n: d.bloqueios.length },
-    { id: 'locais', rotulo: 'Abrigos e doação', icone: 'casa', n: 0 },
+    { id: 'locais', rotulo: 'Abrigos e doação', icone: 'casa', n: d.abrigos.length + d.pontos.length },
   ];
   const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -79,7 +102,12 @@ export function Moderacao() {
         ))}
       </div>
 
-      {msg && <div className="info" role="status">{msg}</div>}
+      {msg && (
+        <div className={`msg-fixa ${msg.falha ? 'alerta' : 'ok'}`} role={msg.falha ? 'alert' : 'status'}>
+          <span>{msg.texto}</span>
+          <button type="button" className="aviso-fechar" aria-label="Fechar mensagem" onClick={() => setMsg(null)}><Icone nome="x" tamanho={16} /></button>
+        </div>
+      )}
 
       {aba === 'denuncias' && (
         <Bloco titulo="Denúncias abertas" icone="bandeira" lado={`${d.denuncias.length} na fila`}>
@@ -165,12 +193,17 @@ export function Moderacao() {
       {aba === 'bloqueios' && (
         <>
           <Bloco titulo="Novo bloqueio de via" icone="estrada">
-            <form onSubmit={(e) => { e.preventDefault(); acao({ acao: 'bloqueio', ...b, lat: Number(b.lat), lng: Number(b.lng), horas_validade: Number(b.horas_validade) }, 'Bloqueio publicado').then((r) => r.ok && setB(vazioBloqueio)); }}>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              const { ponto, ...resto } = b;
+              if (!ponto) return faltaPonto();
+              acao({ acao: 'bloqueio', ...resto, lat: ponto.lat, lng: ponto.lng, horas_validade: Number(b.horas_validade) }, 'Bloqueio publicado. Aparece no mapa em alguns segundos.').then((r) => r.ok && setB(vazioBloqueio));
+            }}>
+              <EscolherPonto ponto={b.ponto} onPonto={(ponto) => setB((x) => ({ ...x, ponto }))} onCidade={(cidade) => setB((x) => ({ ...x, cidade }))} />
               <div className="grade-form">
                 <label className="campo">Rodovia<input className="entrada" value={b.rodovia} onChange={(e) => setB({ ...b, rodovia: e.target.value })} placeholder="BR-163" required /></label>
                 <label className="campo">Trecho<input className="entrada" value={b.trecho} onChange={(e) => setB({ ...b, trecho: e.target.value })} placeholder="km 255 a 262" required /></label>
-                <label className="campo">Latitude<input className="entrada" inputMode="decimal" value={b.lat} onChange={(e) => setB({ ...b, lat: e.target.value })} placeholder="-21.80" required /></label>
-                <label className="campo">Longitude<input className="entrada" inputMode="decimal" value={b.lng} onChange={(e) => setB({ ...b, lng: e.target.value })} placeholder="-54.54" required /></label>
+                <label className="campo">Vale por (horas)<input className="entrada" type="number" min={1} max={168} value={b.horas_validade} onChange={(e) => setB({ ...b, horas_validade: Number(e.target.value) })} /></label>
                 <label className="campo">Tipo
                   <select className="entrada" value={b.tipo} onChange={(e) => setB({ ...b, tipo: e.target.value })}>
                     <option value="bloqueio_total">Bloqueio total</option><option value="meia_pista">Meia pista</option><option value="alagamento">Alagamento</option><option value="ponte_caida">Ponte caída</option><option value="desvio">Desvio</option>
@@ -189,7 +222,7 @@ export function Moderacao() {
             {d.bloqueios.length === 0 && <div className="vazio">Nenhum bloqueio ativo.</div>}
             <div className="linhas">
               {d.bloqueios.map((x) => (
-                <div key={x.id} className="linha-item"><div className="info-linha"><b>{x.rodovia} · {x.trecho}</b><small>{x.tipo.replace('_', ' ')} · {x.cidade} · vence {dataHora(x.expira_em)}</small></div></div>
+                <div key={x.id} className="linha-item"><div className="info-linha"><b>{x.rodovia} · {x.trecho}</b><small>{x.tipo.replace('_', ' ')} · {x.cidade} · vence {dataHora(x.expira_em)}</small></div>{botaoRemover(x.id, { acao: 'remover_bloqueio', id: x.id })}</div>
               ))}
             </div>
           </Bloco>
@@ -197,32 +230,45 @@ export function Moderacao() {
       )}
 
       {aba === 'locais' && (
+        <>
         <Bloco titulo="Cadastrar abrigo ou ponto de doação" icone="casa">
           <form onSubmit={(e) => {
             e.preventDefault();
+            if (!l.ponto) return faltaPonto();
             acao({
               acao: 'abrigo', tabela: l.tabela, nome: l.nome, cidade: l.cidade, endereco: l.endereco, fonte: l.fonte,
               capacidade: l.capacidade ? Number(l.capacidade) : null, aceita: l.aceita.split(',').map((s) => s.trim()).filter(Boolean),
-              lat: Number(l.lat), lng: Number(l.lng),
-            }, 'Cadastrado').then((r) => r.ok && setL(vazioLocal));
+              lat: l.ponto.lat, lng: l.ponto.lng,
+            }, 'Cadastrado. Aparece no mapa em alguns segundos.').then((r) => r.ok && setL({ ...vazioLocal, tabela: l.tabela }));
           }}>
             <div className="segmentado" role="group" aria-label="Tipo de local">
               <button type="button" aria-pressed={l.tabela === 'abrigos'} onClick={() => setL({ ...l, tabela: 'abrigos' })}>Abrigo</button>
               <button type="button" aria-pressed={l.tabela === 'pontos_doacao'} onClick={() => setL({ ...l, tabela: 'pontos_doacao' })}>Ponto de doação</button>
             </div>
+            <div style={{ height: 12 }} />
+            <EscolherPonto ponto={l.ponto} onPonto={(ponto) => setL((x) => ({ ...x, ponto }))} onCidade={(cidade) => setL((x) => ({ ...x, cidade }))} onRua={(rua) => setL((x) => (x.endereco.trim() && x.endereco !== x.ruaAuto ? x : { ...x, endereco: rua, ruaAuto: rua }))} />
             <div className="grade-form">
               <label className="campo">Nome<input className="entrada" value={l.nome} onChange={(e) => setL({ ...l, nome: e.target.value })} required /></label>
               <label className="campo">Cidade<input className="entrada" value={l.cidade} onChange={(e) => setL({ ...l, cidade: e.target.value })} required /></label>
               <label className="campo largo">Endereço<input className="entrada" value={l.endereco} onChange={(e) => setL({ ...l, endereco: e.target.value })} required /></label>
-              <label className="campo">Latitude<input className="entrada" inputMode="decimal" value={l.lat} onChange={(e) => setL({ ...l, lat: e.target.value })} required /></label>
-              <label className="campo">Longitude<input className="entrada" inputMode="decimal" value={l.lng} onChange={(e) => setL({ ...l, lng: e.target.value })} required /></label>
               {l.tabela === 'abrigos' && <label className="campo">Capacidade<input className="entrada" type="number" min={0} value={l.capacidade} onChange={(e) => setL({ ...l, capacidade: e.target.value })} /></label>}
               <label className="campo">Aceita (separe por vírgula)<input className="entrada" value={l.aceita} onChange={(e) => setL({ ...l, aceita: e.target.value })} placeholder="pets, roupas, água" /></label>
               <label className="campo largo">Fonte da informação<input className="entrada" value={l.fonte} onChange={(e) => setL({ ...l, fonte: e.target.value })} placeholder="Prefeitura de Aquidauana" /></label>
             </div>
-            <button className="botao botao-azul botao-largo" style={{ marginTop: 14 }}>Cadastrar</button>
+            <button className="botao botao-azul botao-largo" style={{ marginTop: 14 }} disabled={ocupado}>Cadastrar</button>
           </form>
         </Bloco>
+        {([['Abrigos no ar', 'casa', d.abrigos, 'abrigos'], ['Pontos de doação no ar', 'pacote', d.pontos, 'pontos_doacao']] as const).map(([titulo, icone, itens, tabela]) => (
+          <Bloco key={tabela} titulo={titulo} icone={icone} lado={`${itens.length}`}>
+            {itens.length === 0 && <div className="vazio">Nenhum cadastrado.</div>}
+            <div className="linhas">
+              {itens.map((x) => (
+                <div key={x.id} className="linha-item"><div className="info-linha"><b>{x.nome}</b><small>{x.endereco} · {x.cidade}</small></div>{botaoRemover(x.id, { acao: 'remover_local', tabela, id: x.id })}</div>
+              ))}
+            </div>
+          </Bloco>
+        ))}
+        </>
       )}
     </>
   );
